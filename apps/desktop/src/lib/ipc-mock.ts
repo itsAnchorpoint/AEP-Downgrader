@@ -128,7 +128,10 @@ function outputPath(job: Job, options: OutputOptions): string {
 
 const MOCK_UPDATE: UpdateInfo = {
   version: "2.1.0",
-  notes: "### Added\n\n- Presets (`.ffx`) can be converted.\n\n### Fixed\n\n- Copies keep the color settings of sources.\n",
+  // The same shape as the real feed: English, the language marker, then Russian (see release-notes.mjs --app).
+  notes:
+    "### Added\n\n- Presets (`.ffx`) can be converted.\n\n### Fixed\n\n- Copies keep the color settings of sources.\n\n<!-- lang:ru -->\n\n" +
+    "### Добавлено\n\n- Пресеты (`.ffx`) можно конвертировать.\n\n### Исправлено\n\n- Копии сохраняют цветовые настройки исходников.\n",
   date: "2026-12-01",
   installKind: "installer",
 };

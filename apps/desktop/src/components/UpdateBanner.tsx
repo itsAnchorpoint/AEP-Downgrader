@@ -41,7 +41,7 @@ export function UpdateBanner() {
             {text}
           </span>
           {busy && (
-            <span className="mr-3 h-1.5 w-32 shrink-0 overflow-hidden rounded-full bg-raised" aria-hidden>
+            <span className="mr-3 h-1.5 w-32 shrink-0 overflow-hidden rounded-full bg-line" aria-hidden>
               <span
                 className="block h-full rounded-full bg-accent-text transition-[width] duration-300"
                 style={{ width: `${percent ?? 0}%` }}
