@@ -4,18 +4,18 @@ version = 4
 
 [[package]]
 name = "aep-cli"
-version = "2.0.0-alpha.0"
+version = "2.0.0"
 dependencies = [
  "aep-core",
 ]
 
 [[package]]
 name = "aep-core"
-version = "2.0.0-alpha.0"
+version = "2.0.0"
 
 [[package]]
 name = "aep-wasm"
-version = "2.0.0-alpha.0"
+version = "2.0.0"
 dependencies = [
  "aep-core",
 ]
