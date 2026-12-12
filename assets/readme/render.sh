@@ -1,5 +1,6 @@
 #!/bin/bash
-# Renders art.html into the README's buttons and support banner (PNG at 2x, transparent around the shapes).
+# Renders art.html into the README's buttons, support banner (PNG at 2x, transparent around the shapes)
+# and video poster (WebP: a photo, so PNG would weigh megabytes).
 # Needs Chromium and ImageMagick. Buttons of one language get the same height, so they line up in a row.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -19,7 +20,9 @@ for lang in en ru; do
     w=$(magick "$tmp/$b-$lang.t.png" -format %w info:)
     magick "$tmp/$b-$lang.t.png" -background none -gravity center -extent "${w}x$h" "$b-$lang.png"
   done
+  shot "video-$lang" 760 428
+  magick "$tmp/video-$lang.png" -quality 86 -define webp:alpha-quality=90 "video-$lang.webp"
   shot "banner-$lang" 1200 330
   cp "$tmp/banner-$lang.png" "banner-$lang.png"
 done
-magick identify -format '%f %wx%h\n' ./*.png
+magick identify -format '%f %wx%h %b\n' ./*.png ./*.webp

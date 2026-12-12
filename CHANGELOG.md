@@ -2,7 +2,7 @@
 
 All notable changes to AEP Downgrader. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased] 2.0.0
+## [2.0.0] - 2026-12-13
 
 AEP Downgrader 2.0 is a rewrite. It no longer just edits the file header: it makes the changes After Effects makes in **Save a Copy As**, found by comparing projects with the copies After Effects saved from them.
 
@@ -85,7 +85,7 @@ First release. A PyQt5 app with a dark interface.
 - Batch conversion of several files.
 - Builds for Windows, macOS and Linux.
 
-[Unreleased]: https://github.com/itsAnchorpoint/AEP-Downgrader/compare/v1.2.0...v2
+[2.0.0]: https://github.com/itsAnchorpoint/AEP-Downgrader/releases/tag/v2.0.0
 [1.2.0]: https://github.com/itsAnchorpoint/AEP-Downgrader/releases/tag/v1.2.0
 [1.1.0]: https://github.com/itsAnchorpoint/AEP-Downgrader/commit/5658445
 [1.0.0]: https://github.com/itsAnchorpoint/AEP-Downgrader/releases/tag/v1.0.0

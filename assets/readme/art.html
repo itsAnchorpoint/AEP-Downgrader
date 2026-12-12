@@ -1,4 +1,4 @@
-<!-- README art: the header buttons and the support banner. One piece per URL hash (#download-en, #boosty-ru,
+<!-- README art: the header buttons, the video poster and the support banner. One piece per URL hash (#download-en, #boosty-ru,
      #banner-en, ...). Render them all with render.sh in this folder; it writes the PNGs next to this file. -->
 <!doctype html><html><head><meta charset="utf-8"><style>
 @font-face{font-family:Onest;src:url(../../apps/desktop/src/assets/fonts/onest-latin-wght-normal.woff2) format("woff2");font-weight:100 900;unicode-range:U+0000-00FF,U+2000-206F}
@@ -42,11 +42,16 @@ body{font-family:Onest;-webkit-font-smoothing:antialiased;color:#f3efe6}
   box-shadow:0 12px 24px -10px rgba(0,0,0,.9), inset 0 1px 0 rgba(255,255,255,.08), inset 0 0 0 1.5px rgba(255,255,255,.10)}
 .pill.src{color:#f3efe6;box-shadow:0 12px 24px -10px rgba(0,0,0,.9), inset 0 1px 0 rgba(255,255,255,.1), inset 0 0 0 1.5px rgba(243,239,230,.35)}
 .pill .ext{color:#8d8a84;font-weight:600;margin-right:5px}
+.video{position:relative;width:760px;height:428px;border-radius:18px;overflow:hidden;
+  background:#0b0b0c url(video-frame.jpg) center/cover;box-shadow:inset 0 0 0 1px rgba(255,255,255,.09)}
+/* Poster frame: the film's desk shot (43.9 s). The button sits in the dark under the table. */
+.video .btn{position:absolute;left:50%;bottom:44px;transform:translateX(-50%)}
 .pill.on{color:#0b0b0c;background:linear-gradient(180deg,#e6ff78,#d2fb36);box-shadow:0 10px 24px -8px rgba(214,255,61,.6), inset 0 1px 0 rgba(255,255,255,.55)}
 </style></head><body>
 <svg width="0" height="0" style="position:absolute"><defs>
   <symbol id="i-download" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></symbol>
   <symbol id="i-heart" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.8v14.4a1.2 1.2 0 0 0 1.8 1l11.6-7.2a1.2 1.2 0 0 0 0-2L8.8 3.8A1.2 1.2 0 0 0 7 4.8Z" fill="currentColor"/></symbol>
 </defs></svg>
 
 <div class="piece btns" id="download-en"><span class="btn lime"><svg><use href="#i-download"/></svg>Download for free</span></div>
@@ -55,6 +60,9 @@ body{font-family:Onest;-webkit-font-smoothing:antialiased;color:#f3efe6}
 <div class="piece btns" id="download-ru"><span class="btn lime"><svg><use href="#i-download"/></svg>Скачать бесплатно</span></div>
 <div class="piece btns" id="boosty-ru"><span class="btn dark"><svg><use href="#i-heart"/></svg>Поддержать на Boosty</span></div>
 <div class="piece btns" id="tribute-ru"><span class="btn dark"><svg><use href="#i-heart"/></svg>Поддержать в Tribute</span></div>
+
+<div class="piece" id="video-en"><div class="video"><span class="btn lime"><svg><use href="#i-play"/></svg>Watch the video<small>0:50</small></span></div></div>
+<div class="piece" id="video-ru"><div class="video"><span class="btn lime"><svg><use href="#i-play"/></svg>Смотреть ролик<small>0:50</small></span></div></div>
 
 <template id="stair-tpl"><svg class="trail" width="1200" height="330" viewBox="0 0 1200 330"><defs><linearGradient id="lime" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#f6f4ee" stop-opacity="0"/><stop offset=".14" stop-color="#f6f4ee" stop-opacity=".55"/><stop offset=".38" stop-color="#d6ff3d"/><stop offset="1" stop-color="#c8f526"/></linearGradient></defs><polyline points="POLY" fill="none" stroke="url(#lime)" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/><path d="ARROW" fill="none" stroke="#c8f526" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></svg>PILLS</template>
 

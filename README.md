@@ -20,6 +20,8 @@
 
 AEP Downgrader makes a copy of an After Effects project (`.aep`), template (`.aet`) or animation preset (`.ffx`) for an older version of After Effects. It makes the changes After Effects itself makes in **File > Save As > Save a Copy As**: the rules come from comparing copies After Effects saved. You don’t need the newer version installed. Where a copy still differs, the [compatibility table](#compatibility) says so.
 
+<p align="center"><a href="https://youtu.be/14Z_vr1zQ0I"><img src="assets/readme/video-en.webp" alt="Watch the 50-second video on YouTube" width="760"></a></p>
+
 ## Your projects stay on your computer
 
 - Files are read and written on your computer only. Nothing is uploaded.
