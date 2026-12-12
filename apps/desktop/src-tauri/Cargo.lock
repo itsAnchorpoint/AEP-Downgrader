@@ -17,7 +17,6 @@ name = "aep-downgrader-desktop"
 version = "2.0.0"
 dependencies = [
  "aep-core",
- "same-file",
  "self-replace",
  "serde",
  "serde_json",
@@ -28,6 +27,7 @@ dependencies = [
  "tauri-plugin-store",
  "tauri-plugin-updater",
  "tempfile",
+ "winapi-util",
 ]
 
 [[package]]

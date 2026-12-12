@@ -23,11 +23,15 @@ fn file_id(path: &Path) -> Option<FileId> {
     use std::os::unix::fs::MetadataExt;
     fs::metadata(path).ok().map(|m| (m.dev(), m.ino()))
 }
+// Keep the volume and file index, not an open handle: Windows can't replace a file that is
+// still open, so a held handle would break Overwrite.
 #[cfg(windows)]
-type FileId = same_file::Handle;
+type FileId = (u64, u64);
 #[cfg(windows)]
 fn file_id(path: &Path) -> Option<FileId> {
-    FileId::from_path(path).ok()
+    let handle = winapi_util::Handle::from_path_any(path).ok()?;
+    let info = winapi_util::file::information(&handle).ok()?;
+    Some((info.volume_serial_number(), info.file_index()))
 }
 
 // The last component may not exist yet. Canonicalize only its directory so two
@@ -219,6 +223,7 @@ fn stage(
     dir: &Path,
     write: impl FnOnce(&mut fs::File) -> io::Result<()>,
 ) -> io::Result<tempfile::NamedTempFile> {
+    #[cfg_attr(not(unix), allow(unused_mut))]
     let mut builder = tempfile::Builder::new();
     // Published copies inherit the same umask as ordinary new files in this folder.
     #[cfg(unix)]

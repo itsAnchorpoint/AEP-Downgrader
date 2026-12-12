@@ -30,7 +30,7 @@ tempfile = "3.27"
 
 [target.'cfg(windows)'.dependencies]
 self-replace = "1.5"
-same-file = "1"
+winapi-util = "0.1"
 
 [profile.release]
 codegen-units = 1

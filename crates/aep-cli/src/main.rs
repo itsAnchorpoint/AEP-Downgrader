@@ -320,6 +320,7 @@ fn convert_error_message(err: &aep_core::convert::ConvertError, path_in: &str) -
 /// created by another process while the conversion was running.
 fn write_copy(out: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let dir = out.parent().unwrap_or(Path::new("."));
+    #[cfg_attr(not(unix), allow(unused_mut))]
     let mut builder = tempfile::Builder::new();
     // Published copies inherit the same umask as ordinary new files in this folder.
     #[cfg(unix)]
