@@ -331,8 +331,19 @@ fn write_copy(out: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let mut staged = builder.tempfile_in(dir)?;
     staged.write_all(bytes)?;
     staged.as_file().sync_all()?;
-    staged.persist_noclobber(out)?;
-    Ok(())
+    match staged.persist_noclobber(out) {
+        Ok(_) => Ok(()),
+        // ponytail: volumes without an exclusive rename or hard links (exFAT and SMB on
+        // macOS, some FUSE mounts) fall back to check-then-rename, so a file created in
+        // between by another program can be replaced. Upgrade: exclusive create per OS.
+        Err(e)
+            if e.error.kind() != std::io::ErrorKind::AlreadyExists
+                && out.symlink_metadata().is_err() =>
+        {
+            e.file.persist(out).map(drop).map_err(|e| e.error)
+        }
+        Err(e) => Err(e.error),
+    }
 }
 
 fn convert_cmd(path_in: &str, path_out: &str, major: u8) -> ExitCode {
