@@ -62,6 +62,9 @@ pub struct FileInfo {
     pub name: String,
     pub size: u64,
     pub kind: FileKind,
+    pub targets: Vec<u8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub release: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub version: Option<Version>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -79,24 +82,19 @@ pub struct TargetInfo {
 }
 
 #[derive(Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Severity {
-    Info,
-    Warn,
-    Block,
-}
-
-#[derive(Serialize)]
 pub struct Note {
-    pub severity: Severity,
-    pub code: String,
+    pub severity: &'static str,
+    pub code: &'static str,
     pub params: Map<String, Value>,
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Preflight {
     pub target: u32,
     pub blocked: bool,
+    pub experimental: bool,
+    pub change_count: usize,
     pub notes: Vec<Note>,
 }
 

@@ -12,7 +12,9 @@
 //! - Everything else (a `.deb`, a build from source, an app started from the disk image): the
 //!   app only says that a new version exists and links to the release page.
 
+use crate::operations::Operations;
 use serde::Serialize;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use tauri::ipc::Channel;
@@ -137,10 +139,7 @@ pub fn install_kind() -> InstallKind {
 /// True if a file can be created in `dir` (a portable app on a read-only stick cannot keep its
 /// settings next to the exe).
 fn is_writable(dir: &Path) -> bool {
-    let probe = dir.join(".aepd-write-test");
-    let ok = std::fs::write(&probe, b"").is_ok();
-    let _ = std::fs::remove_file(&probe);
-    ok
+    tempfile::NamedTempFile::new_in(dir).is_ok()
 }
 
 fn settings_file(kind: InstallKind) -> String {
@@ -204,9 +203,12 @@ pub async fn check_update<R: Runtime>(
 /// the user and calls `restart_app`.
 #[tauri::command]
 pub async fn install_update(
+    app: AppHandle,
+    operations: State<'_, Operations>,
     pending: State<'_, Pending>,
     on_event: Channel<DownloadEvent>,
 ) -> Result<(), String> {
+    let install = operations.begin_install()?;
     let kind = install_kind();
     if kind == InstallKind::Manual {
         return Err("this installation is updated by downloading the new version".into());
@@ -243,10 +245,15 @@ pub async fn install_update(
         .await
         .map_err(|e| e.to_string())?;
 
-    match kind {
+    install.start_write()?;
+    let result = match kind {
         InstallKind::Portable => replace_portable_exe(&bytes),
         _ => update.install(&bytes).map_err(|e| e.to_string()),
+    };
+    if install.finish(result.is_ok()) {
+        app.exit(0);
     }
+    result
 }
 
 /// Swaps the running portable exe for the downloaded one (already verified).
@@ -256,11 +263,20 @@ fn replace_portable_exe(bytes: &[u8]) -> Result<(), String> {
     }
     let exe = startup_exe().ok_or("cannot find the running program")?;
     let dir = exe.parent().ok_or("cannot find the program folder")?;
-    let staged = dir.join(".aepd-update.exe");
-    std::fs::write(&staged, bytes).map_err(|e| format!("cannot write next to the program: {e}"))?;
-    let result = replace_exe(&staged);
-    let _ = std::fs::remove_file(&staged);
-    result
+    let staged =
+        stage_update(dir, bytes).map_err(|e| format!("cannot write next to the program: {e}"))?;
+    replace_exe(&staged)
+}
+
+fn stage_update(dir: &Path, bytes: &[u8]) -> std::io::Result<tempfile::TempPath> {
+    let mut staged = tempfile::Builder::new()
+        .prefix(".aepd-update-")
+        .suffix(".exe")
+        .tempfile_in(dir)?;
+    staged.write_all(bytes)?;
+    staged.as_file().sync_all()?;
+    // Close the writing handle before self-replace opens the executable on Windows.
+    Ok(staged.into_temp_path())
 }
 
 #[cfg(windows)]
@@ -274,17 +290,21 @@ fn replace_exe(_staged: &Path) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn restart_app<R: Runtime>(app: AppHandle<R>) {
+pub fn restart_app<R: Runtime>(
+    app: AppHandle<R>,
+    operations: State<'_, Operations>,
+) -> Result<(), &'static str> {
+    operations.begin_restart()?;
     if install_kind() == InstallKind::Portable {
         // Start the exe at the original path, which now holds the new version.
         if let Some(exe) = startup_exe() {
             if std::process::Command::new(exe).spawn().is_ok() {
                 app.exit(0);
-                return;
+                return Ok(());
             }
         }
     }
-    app.restart();
+    app.restart()
 }
 
 #[cfg(test)]
@@ -387,5 +407,30 @@ mod tests {
         );
         let finished = serde_json::to_value(DownloadEvent::Finished).unwrap();
         assert_eq!(finished, serde_json::json!({ "event": "finished" }));
+    }
+
+    #[test]
+    fn writable_probe_leaves_an_existing_namesake_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let foreign = dir.path().join(".aepd-write-test");
+        std::fs::write(&foreign, b"keep me").unwrap();
+        assert!(is_writable(dir.path()));
+        assert_eq!(std::fs::read(&foreign).unwrap(), b"keep me");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn portable_staging_owns_only_its_unique_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let foreign = dir.path().join(".aepd-update.exe");
+        std::fs::write(&foreign, b"keep me").unwrap();
+        {
+            let a = stage_update(dir.path(), b"first").unwrap();
+            let b = stage_update(dir.path(), b"second").unwrap();
+            assert_eq!(std::fs::read(&a).unwrap(), b"first");
+            assert_eq!(std::fs::read(&b).unwrap(), b"second");
+        }
+        assert_eq!(std::fs::read(&foreign).unwrap(), b"keep me");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 }

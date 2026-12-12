@@ -2,6 +2,8 @@ mod commands;
 mod engine;
 mod inspect;
 mod models;
+mod operations;
+mod output;
 mod pattern;
 mod updater;
 
@@ -41,7 +43,10 @@ pub fn run() {
     #[cfg(target_os = "linux")]
     choose_display_backend();
     updater::remember_startup_exe();
+    use operations::Operations;
+    use tauri::Manager;
     tauri::Builder::default()
+        .manage(Operations::default())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_store::Builder::new().build())
@@ -60,8 +65,20 @@ pub fn run() {
             updater::install_update,
             updater::restart_app,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running AEP Downgrader");
+        .build(tauri::generate_context!())
+        .expect("error while building AEP Downgrader")
+        .run(|app, event| match event {
+            tauri::RunEvent::WindowEvent {
+                event: tauri::WindowEvent::CloseRequested { api, .. },
+                ..
+            } if app.state::<Operations>().defer_close() => api.prevent_close(),
+            tauri::RunEvent::ExitRequested { api, .. }
+                if app.state::<Operations>().defer_close() =>
+            {
+                api.prevent_exit()
+            }
+            _ => {}
+        });
 }
 
 #[cfg(all(test, target_os = "linux"))]

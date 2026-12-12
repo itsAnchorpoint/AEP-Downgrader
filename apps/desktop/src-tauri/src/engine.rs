@@ -2,14 +2,15 @@
 //! the conversion of one file. Free of Tauri types so it can be tested directly.
 
 use crate::models::*;
-use crate::pattern::output_name;
+use crate::output::{Destination, Outcome, Reservations};
 use aep_core::compat;
-use aep_core::convert::{convert, ConvertError, Converted, Note as CoreNote};
+use aep_core::convert::{convert, ConvertError, Converted};
+use aep_core::report::{self, Finding, Report};
 use aep_core::version::release_name;
 use serde_json::{json, Map};
 use std::collections::VecDeque;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::thread;
@@ -38,194 +39,45 @@ fn run_core(bytes: &[u8], target: u32) -> Result<Converted, ConvertError> {
     convert(bytes, major)
 }
 
-/// The code the UI translates, for every way a conversion can fail.
-fn error_code(error: &ConvertError) -> &'static str {
-    match error {
-        ConvertError::Blocked(notes) => notes
-            .iter()
-            .find(|n| n.code.is_blocker())
-            .map_or("structure-not-understood", |n| n.code.as_str()),
-        ConvertError::NotADowngrade { .. } => "not-a-downgrade",
-        ConvertError::UnsupportedTarget { .. } => "unsupported-target",
-        // Format majors below 94 (After Effects 22 and older) are at or below every target.
-        ConvertError::UnknownSource { format } if format.major < 94 => "not-a-downgrade",
-        ConvertError::UnknownSource { .. } => "unsupported-source",
-        ConvertError::NotRoundTrip => "structure-not-understood",
-        ConvertError::Unreadable(_) | ConvertError::NoHead | ConvertError::NotAProject(_) => {
-            "damaged"
-        }
-    }
-}
-
-fn core_note(note: &CoreNote) -> Note {
+fn wire_note(finding: Finding) -> Note {
     let mut params = Map::new();
-    params.insert("count".into(), json!(note.count));
+    if let Some(count) = finding.count {
+        params.insert("count".into(), json!(count));
+    }
+    if !finding.names.is_empty() {
+        params.insert("names".into(), json!(finding.names));
+    }
+    if let Some(year) = finding.year {
+        params.insert("year".into(), json!(year));
+    }
     Note {
-        severity: if note.code.is_blocker() {
-            Severity::Block
-        } else {
-            Severity::Info
-        },
-        code: note.code.as_str().into(),
+        severity: finding.severity.as_str(),
+        code: finding.code,
         params,
     }
 }
 
-fn blocked(target: u32, code: &str) -> Preflight {
-    Preflight {
-        target,
-        blocked: true,
-        notes: vec![Note {
-            severity: Severity::Block,
-            code: code.into(),
-            params: Map::new(),
-        }],
-    }
-}
-
-/// Notes about effects: built-in effects the target lacks (they stay in the file and After
-/// Effects shows them as missing) and third-party plug-ins the older version needs installed.
-fn effect_notes(bytes: &[u8], target: u32) -> Vec<Note> {
-    let (Ok(file), Ok(major)) = (aep_core::riff::parse(bytes), u8::try_from(target)) else {
-        return Vec::new();
-    };
-    let report = aep_core::effects::report(&file, major);
-    let names = |list: &[aep_core::effects::UsedEffect]| {
-        json!(list.iter().map(|e| e.name.as_str()).collect::<Vec<_>>())
-    };
-    let mut notes = Vec::new();
-    if !report.missing.is_empty() {
-        let mut params = Map::new();
-        params.insert("count".into(), json!(report.missing.len()));
-        params.insert("names".into(), names(&report.missing));
-        params.insert(
-            "year".into(),
-            json!(release_name(major).map_or_else(|| (2000 + target).to_string(), str::to_string)),
-        );
-        notes.push(Note {
-            severity: Severity::Warn,
-            code: "effects-removed".into(),
-            params,
-        });
-    }
-    if !report.third_party.is_empty() {
-        let mut params = Map::new();
-        params.insert("count".into(), json!(report.third_party.len()));
-        params.insert("names".into(), names(&report.third_party));
-        notes.push(Note {
-            severity: Severity::Info,
-            code: "plugins-kept".into(),
-            params,
-        });
-    }
-    notes
-}
-
-/// Converts in memory and throws the bytes away; only the notes matter.
 pub fn preflight(path: &str, target: u32) -> Preflight {
-    let Ok(bytes) = fs::read(path) else {
-        return blocked(target, "unreadable");
+    let report = match fs::read(path) {
+        Ok(bytes) => report::preflight(&bytes, target),
+        Err(_) => Report::failure(target, "unreadable"),
     };
-    let (blocked_by_rules, mut notes) = match run_core(&bytes, target) {
-        Ok(done) => (false, done.notes.iter().map(core_note).collect::<Vec<_>>()),
-        Err(ConvertError::Blocked(notes)) => (true, notes.iter().map(core_note).collect()),
-        Err(error) => return blocked(target, error_code(&error)),
-    };
-    notes.extend(effect_notes(&bytes, target));
-    // Copies for an experimental target were never opened in that After Effects: say so in the
-    // report, not only on the target tile.
-    let experimental = u8::try_from(target)
-        .ok()
-        .and_then(compat::target)
-        .is_some_and(|t| t.status == compat::Status::Experimental);
-    if experimental && !blocked_by_rules {
-        notes.push(Note {
-            severity: Severity::Warn,
-            code: "experimental-target".into(),
-            params: Map::new(),
-        });
-    }
     Preflight {
         target,
-        blocked: blocked_by_rules,
-        notes,
+        blocked: report.blocked,
+        experimental: report.experimental,
+        change_count: report.change_count(),
+        notes: report.notes.into_iter().map(wire_note).collect(),
     }
 }
 
-pub enum Outcome {
-    Done(PathBuf),
-    Skipped,
-    Failed(&'static str),
-}
-
-/// "name (2).aep", "name (3).aep", ... until a free name is found.
-fn first_free(path: &Path) -> PathBuf {
-    if !path.exists() {
-        return path.to_path_buf();
-    }
-    let stem = path
-        .file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let ext = path
-        .extension()
-        .map(|e| format!(".{}", e.to_string_lossy()))
-        .unwrap_or_default();
-    (2..)
-        .map(|n| path.with_file_name(format!("{stem} ({n}){ext}")))
-        .find(|candidate| !candidate.exists())
-        .expect("an unbounded range always yields a free name")
-}
-
-fn is_same_file(a: &Path, b: &Path) -> bool {
-    matches!((fs::canonicalize(a), fs::canonicalize(b)), (Ok(a), Ok(b)) if a == b)
-}
-
-/// Writes next to the destination and renames into place; the temporary file never outlives an error.
-fn write_atomic(dest: &Path, bytes: &[u8], tag: &str) -> std::io::Result<()> {
-    let name = dest
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let temp = dest.with_file_name(format!(".{name}.{}.{tag}.tmp", std::process::id()));
-    let result = fs::write(&temp, bytes).and_then(|()| fs::rename(&temp, dest));
-    if result.is_err() {
-        let _ = fs::remove_file(&temp);
-    }
-    result
-}
-
-pub fn run_job(job: &Job, options: &OutputOptions) -> Outcome {
-    let source = Path::new(&job.path);
-    let Some(file_name) = source.file_name().map(|n| n.to_string_lossy().into_owned()) else {
+fn convert_job(job: &Job, dest: Destination, batch: &Reservations, policy: &OnExists) -> Outcome {
+    let Ok(bytes) = fs::read(&job.path) else {
         return Outcome::Failed("unreadable");
     };
-    let folder = match &options.location {
-        Location::Folder { folder } => PathBuf::from(folder),
-        Location::Keyword(_) => source.parent().map(Path::to_path_buf).unwrap_or_default(),
-    };
-    let wanted = folder.join(output_name(&options.pattern, &file_name, 2000 + job.target));
-    if options.on_exists == OnExists::Skip && wanted.exists() {
-        return Outcome::Skipped;
-    }
-    let Ok(bytes) = fs::read(source) else {
-        return Outcome::Failed("unreadable");
-    };
-    let converted = match run_core(&bytes, job.target) {
-        Ok(done) => done,
-        Err(error) => return Outcome::Failed(error_code(&error)),
-    };
-    let dest = if options.on_exists == OnExists::Rename {
-        first_free(&wanted)
-    } else {
-        wanted
-    };
-    if is_same_file(&dest, source) {
-        return Outcome::Failed("would-overwrite-source");
-    }
-    match write_atomic(&dest, &converted.bytes, &job.id) {
-        Ok(()) => Outcome::Done(dest),
-        Err(_) => Outcome::Failed("write-failed"),
+    match run_core(&bytes, job.target) {
+        Ok(done) => dest.write(batch, policy, &done.bytes),
+        Err(error) => Outcome::Failed(error.code()),
     }
 }
 
@@ -235,11 +87,20 @@ pub fn run_job(job: &Job, options: &OutputOptions) -> Outcome {
 pub fn run_batch(
     jobs: Vec<Job>,
     options: &OutputOptions,
+    protected_sources: &[String],
     cancel: &AtomicBool,
     emit: &(dyn Fn(ProgressEvent) + Sync),
 ) {
     let workers = MAX_PARALLEL.min(jobs.len());
-    let queue = Mutex::new(VecDeque::from(jobs));
+    let mut batch = Reservations::new(&jobs, protected_sources);
+    let planned = jobs
+        .into_iter()
+        .map(|job| {
+            let dest = batch.allocate(&job, options);
+            (job, dest)
+        })
+        .collect::<VecDeque<_>>();
+    let queue = Mutex::new(planned);
     let event = |id: &str, state, output: Option<&Path>, error: Option<&str>| {
         emit(ProgressEvent {
             id: id.to_string(),
@@ -252,13 +113,17 @@ pub fn run_batch(
         for _ in 0..workers {
             scope.spawn(|| loop {
                 let next = queue.lock().expect("queue lock").pop_front();
-                let Some(job) = next else { break };
+                let Some((job, dest)) = next else { break };
                 if cancel.load(Ordering::Relaxed) {
                     event(&job.id, ProgressState::Cancelled, None, None);
                     continue;
                 }
                 event(&job.id, ProgressState::Running, None, None);
-                match run_job(&job, options) {
+                let result = match dest {
+                    Ok(dest) => convert_job(&job, dest, &batch, &options.on_exists),
+                    Err(outcome) => outcome,
+                };
+                match result {
                     Outcome::Done(path) => event(&job.id, ProgressState::Done, Some(&path), None),
                     Outcome::Skipped => event(&job.id, ProgressState::Skipped, None, None),
                     Outcome::Failed(code) => {
@@ -274,11 +139,20 @@ pub fn run_batch(
 mod tests {
     use super::*;
     use aep_core::inspect::inspect;
+    use std::path::PathBuf;
+
+    fn run_job(job: &Job, options: &OutputOptions) -> Outcome {
+        let mut batch = Reservations::new(std::slice::from_ref(job), &[]);
+        match batch.allocate(job, options) {
+            Ok(dest) => convert_job(job, dest, &batch, &options.on_exists),
+            Err(outcome) => outcome,
+        }
+    }
 
     const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../tests/fixtures");
 
     fn project_using(effects: &[&str]) -> Vec<u8> {
-        use aep_core::riff::{Node, RiffFile};
+        use aep_core::riff::{parse, Node};
         let tdmn = |name: &str| {
             let mut data = name.as_bytes().to_vec();
             data.resize(40, 0);
@@ -291,15 +165,20 @@ mod tests {
                 children: vec![tdmn(e)],
             })
             .collect();
-        RiffFile {
-            form: *b"Egg!",
-            children: vec![Node::List {
-                kind: *b"EfdG",
-                children: defs,
-            }],
-            trailer: Vec::new(),
-        }
-        .to_bytes()
+        let mut project = parse(include_bytes!("../../../../tests/fixtures/TEST26-x.aep")).unwrap();
+        project.children.push(Node::List {
+            kind: *b"EfdG",
+            children: defs,
+        });
+        project.to_bytes()
+    }
+
+    fn effect_notes(bytes: &[u8], target: u32) -> Vec<Note> {
+        report::preflight(bytes, target)
+            .notes
+            .into_iter()
+            .map(wire_note)
+            .collect()
     }
 
     #[test]
@@ -308,7 +187,7 @@ mod tests {
             &project_using(&["ADBE Unmult", "tc Particular", "ADBE Glo2"]),
             24,
         );
-        let codes: Vec<_> = notes.iter().map(|n| n.code.as_str()).collect();
+        let codes: Vec<_> = notes.iter().map(|n| n.code).collect();
         assert_eq!(codes, vec!["effects-removed", "plugins-kept"]);
         assert_eq!(notes[0].params["names"], json!(["Unmult"]));
         assert_eq!(notes[0].params["year"], json!("2024"));
@@ -318,13 +197,6 @@ mod tests {
 
     fn fixture(name: &str) -> String {
         format!("{FIXTURES}/{name}")
-    }
-
-    fn temp_dir(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("aep-engine-{name}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
-        dir
     }
 
     fn options(folder: &Path, on_exists: OnExists) -> OutputOptions {
@@ -399,10 +271,9 @@ mod tests {
     fn preflight_reports_the_shadow_color_note() {
         let report = preflight(&fixture("TEST24-x.aep"), 23);
         assert!(!report.blocked);
-        // 2023 is experimental, so its note follows the shadow colour one.
-        assert_eq!(report.notes.len(), 2);
+        assert_eq!(report.notes.len(), 1);
         assert_eq!(report.notes[0].code, "shadow-color-removed");
-        assert_eq!(report.notes[1].code, "experimental-target");
+        assert_eq!(report.notes[0].severity, "warn");
         assert_eq!(report.notes[0].params["count"], 2);
     }
 
@@ -417,15 +288,10 @@ mod tests {
     fn preflight_for_an_experimental_target_says_so() {
         let report = preflight(&fixture("TEST26-x.aep"), 25);
         assert!(!report.blocked);
-        assert!(report
-            .notes
-            .iter()
-            .any(|n| n.code == "experimental-target" && matches!(n.severity, Severity::Warn)));
-        // Verified targets carry no such note.
-        assert!(!preflight(&fixture("TEST26-x.aep"), 24)
-            .notes
-            .iter()
-            .any(|n| n.code == "experimental-target"));
+        assert!(report.experimental);
+        assert_eq!(report.change_count, 0);
+        assert!(report.notes.is_empty());
+        assert!(!preflight(&fixture("TEST26-x.aep"), 24).experimental);
     }
 
     #[test]
@@ -444,7 +310,8 @@ mod tests {
 
     #[test]
     fn preflight_of_garbage_is_damaged_and_unsupported_target_is_reported() {
-        let dir = temp_dir("garbage");
+        let dir = tempfile::tempdir().unwrap();
+        let dir = dir.path();
         let file = dir.join("x.aep");
         fs::write(&file, "not a project").unwrap();
         assert_eq!(
@@ -455,18 +322,18 @@ mod tests {
             preflight(&fixture("TEST26-x.aep"), 21).notes[0].code,
             "unsupported-target"
         );
-        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
     fn conversion_writes_a_new_file_and_nothing_else() {
-        let dir = temp_dir("convert");
+        let dir = tempfile::tempdir().unwrap();
+        let dir = dir.path();
         let source = fixture("TEST24-x.aep");
         let before = fs::read(&source).unwrap();
 
         let out = done_path(run_job(
             &job(source.clone(), 23),
-            &options(&dir, OnExists::Rename),
+            &options(dir, OnExists::Rename),
         ));
 
         assert_eq!(out, dir.join("TEST24-x_AE2023.aep"));
@@ -474,76 +341,76 @@ mod tests {
         let format = inspect(&written).head.unwrap().format;
         assert_eq!((format.major, format.minor), (94, 9));
         assert_eq!(fs::read(&source).unwrap(), before);
-        let files: Vec<_> = fs::read_dir(&dir)
+        let files: Vec<_> = fs::read_dir(dir)
             .unwrap()
             .map(|e| e.unwrap().file_name())
             .collect();
         assert_eq!(files.len(), 1, "no temporary file may remain: {files:?}");
-        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
     fn on_exists_policies() {
-        let dir = temp_dir("exists");
+        let dir = tempfile::tempdir().unwrap();
+        let dir = dir.path();
         let source = fixture("TEST24-x.aep");
         let existing = dir.join("TEST24-x_AE2023.aep");
         fs::write(&existing, "old").unwrap();
 
         let renamed = done_path(run_job(
             &job(source.clone(), 23),
-            &options(&dir, OnExists::Rename),
+            &options(dir, OnExists::Rename),
         ));
         assert_eq!(renamed, dir.join("TEST24-x_AE2023 (2).aep"));
         let again = done_path(run_job(
             &job(source.clone(), 23),
-            &options(&dir, OnExists::Rename),
+            &options(dir, OnExists::Rename),
         ));
         assert_eq!(again, dir.join("TEST24-x_AE2023 (3).aep"));
         assert_eq!(fs::read(&existing).unwrap(), b"old");
 
         assert!(matches!(
-            run_job(&job(source.clone(), 23), &options(&dir, OnExists::Skip)),
+            run_job(&job(source.clone(), 23), &options(dir, OnExists::Skip)),
             Outcome::Skipped
         ));
         assert_eq!(fs::read(&existing).unwrap(), b"old");
 
         let replaced = done_path(run_job(
             &job(source, 23),
-            &options(&dir, OnExists::Overwrite),
+            &options(dir, OnExists::Overwrite),
         ));
         assert_eq!(replaced, existing);
         assert_ne!(fs::read(&existing).unwrap(), b"old");
-        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
     fn never_writes_over_the_source() {
-        let dir = temp_dir("same");
+        let dir = tempfile::tempdir().unwrap();
+        let dir = dir.path();
         let source = dir.join("a.aep");
         fs::copy(fixture("TEST24-x.aep"), &source).unwrap();
         let before = fs::read(&source).unwrap();
-        let mut opts = options(&dir, OnExists::Overwrite);
+        let mut opts = options(dir, OnExists::Overwrite);
         opts.pattern = "{name}".into();
         let outcome = run_job(&job(source.to_string_lossy().into_owned(), 23), &opts);
         assert!(matches!(outcome, Outcome::Failed("would-overwrite-source")));
         assert_eq!(fs::read(&source).unwrap(), before);
-        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
     fn a_missing_source_fails_as_unreadable() {
-        let dir = temp_dir("missing");
+        let dir = tempfile::tempdir().unwrap();
+        let dir = dir.path();
         let outcome = run_job(
             &job("/no/such/file.aep".into(), 23),
-            &options(&dir, OnExists::Rename),
+            &options(dir, OnExists::Rename),
         );
         assert!(matches!(outcome, Outcome::Failed("unreadable")));
-        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
     fn a_batch_reports_running_then_a_final_state_per_job() {
-        let dir = temp_dir("batch");
+        let dir = tempfile::tempdir().unwrap();
+        let dir = dir.path();
         let jobs = vec![
             Job {
                 id: "a".into(),
@@ -559,7 +426,8 @@ mod tests {
         let events = Mutex::new(Vec::new());
         run_batch(
             jobs,
-            &options(&dir, OnExists::Rename),
+            &options(dir, OnExists::Rename),
+            &[],
             &AtomicBool::new(false),
             &|e| events.lock().unwrap().push(e),
         );
@@ -574,12 +442,12 @@ mod tests {
                 .count(),
             2
         );
-        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
     fn a_cancelled_batch_starts_nothing_more() {
-        let dir = temp_dir("cancelled");
+        let dir = tempfile::tempdir().unwrap();
+        let dir = dir.path();
         let jobs = vec![
             Job {
                 id: "a".into(),
@@ -595,7 +463,8 @@ mod tests {
         let events = Mutex::new(Vec::new());
         run_batch(
             jobs,
-            &options(&dir, OnExists::Rename),
+            &options(dir, OnExists::Rename),
+            &[],
             &AtomicBool::new(true),
             &|e| events.lock().unwrap().push(e),
         );
@@ -604,7 +473,228 @@ mod tests {
             .iter()
             .all(|e| matches!(e.state, ProgressState::Cancelled)));
         assert_eq!(events.len(), 2);
-        assert_eq!(fs::read_dir(&dir).unwrap().count(), 0, "no copy written");
-        fs::remove_dir_all(dir).unwrap();
+        assert_eq!(fs::read_dir(dir).unwrap().count(), 0, "no copy written");
+    }
+
+    fn batch_results(jobs: Vec<Job>, options: &OutputOptions) -> Vec<ProgressEvent> {
+        let events = Mutex::new(Vec::new());
+        run_batch(jobs, options, &[], &AtomicBool::new(false), &|e| {
+            if !matches!(e.state, ProgressState::Running | ProgressState::Queued) {
+                events.lock().unwrap().push(e)
+            }
+        });
+        let mut events = events.into_inner().unwrap();
+        events.sort_by(|a, b| a.id.cmp(&b.id));
+        events
+    }
+
+    fn source(folder: &Path, id: &str, name: &str, version: u8) -> Job {
+        let path = folder.join(name);
+        fs::copy(fixture(&format!("TEST{version}-x.aep")), &path).unwrap();
+        Job {
+            id: id.into(),
+            path: path.to_string_lossy().into_owned(),
+            target: 23,
+        }
+    }
+
+    #[test]
+    fn protects_another_source_even_when_it_will_not_convert() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = source(dir.path(), "a", "project.aep", 26);
+        let b = source(dir.path(), "b", "project_AE2023.aep", 23);
+        let original = fs::read(&b.path).unwrap();
+        let protected = b.path.clone();
+        let events = batch_results(vec![a, b], &options(dir.path(), OnExists::Overwrite));
+        assert_eq!(
+            events[0].error_code.as_deref(),
+            Some("would-overwrite-source")
+        );
+        assert!(fs::read(&protected).unwrap() == original);
+    }
+
+    #[test]
+    fn two_projects_with_one_output_name_keep_queue_order_on_every_run() {
+        for policy in [OnExists::Skip, OnExists::Overwrite, OnExists::Rename] {
+            let folder = tempfile::tempdir().unwrap();
+            let client_a = tempfile::tempdir().unwrap();
+            let client_b = tempfile::tempdir().unwrap();
+            let opts = options(folder.path(), policy);
+            let mut count = 0;
+            for pass in 0..2 {
+                let jobs = vec![
+                    source(client_a.path(), "a", "main.aep", 26),
+                    source(client_b.path(), "b", "main.aep", 24),
+                ];
+                let expected: Vec<_> = jobs
+                    .iter()
+                    .map(|j| {
+                        run_core(&fs::read(&j.path).unwrap(), j.target)
+                            .unwrap()
+                            .bytes
+                    })
+                    .collect();
+                assert!(expected[0] != expected[1]);
+                let events = batch_results(jobs, &opts);
+                assert_eq!(events.len(), 2);
+                for (i, event) in events.iter().enumerate() {
+                    match opts.on_exists {
+                        OnExists::Overwrite if i == 1 => {
+                            assert!(matches!(event.state, ProgressState::Failed));
+                            assert_eq!(event.error_code.as_deref(), Some("output-conflict"));
+                        }
+                        OnExists::Skip if i == 1 || pass == 1 => {
+                            assert!(matches!(event.state, ProgressState::Skipped))
+                        }
+                        _ => {
+                            assert!(matches!(event.state, ProgressState::Done));
+                            let path = Path::new(event.output_path.as_ref().unwrap());
+                            let n = if opts.on_exists == OnExists::Rename {
+                                2 * pass + i + 1
+                            } else {
+                                1
+                            };
+                            let name = if n == 1 {
+                                "main_AE2023.aep".into()
+                            } else {
+                                format!("main_AE2023 ({n}).aep")
+                            };
+                            assert_eq!(path, folder.path().join(name));
+                            assert!(fs::read(path).unwrap() == expected[i]);
+                            count = n;
+                        }
+                    }
+                }
+                assert_eq!(fs::read_dir(folder.path()).unwrap().count(), count);
+            }
+        }
+    }
+
+    #[test]
+    fn preflight_wire_format_matches_the_react_and_wasm_fixture() {
+        let report = preflight(&fixture("TEST24-x.aep"), 23);
+        let expected: serde_json::Value =
+            serde_json::from_str(include_str!("../../../../tests/fixtures/TEST24-x.23.json"))
+                .unwrap();
+        assert_eq!(serde_json::to_value(report).unwrap(), expected);
+    }
+
+    #[test]
+    fn protected_non_job_and_its_alias_cannot_be_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        let protected = source(dir.path(), "other", "other.aep", 23);
+        let alias = dir.path().join("main_AE2023.aep");
+        fs::hard_link(&protected.path, &alias).unwrap();
+        for path in [alias.as_path(), Path::new(&protected.path)] {
+            let job = source(dir.path(), "a", "main.aep", 26);
+            let before = fs::read(&job.path).unwrap();
+            let original = fs::read(&protected.path).unwrap();
+            let events = Mutex::new(Vec::new());
+            let mut opts = options(dir.path(), OnExists::Overwrite);
+            opts.location = Location::Keyword(LocationKeyword::NextToSource);
+            let source = job.path.clone();
+            run_batch(
+                vec![job],
+                &opts,
+                &[path.to_string_lossy().into_owned()],
+                &AtomicBool::new(false),
+                &|e| events.lock().unwrap().push(e),
+            );
+            let events = events.into_inner().unwrap();
+            assert_eq!(
+                events.last().unwrap().error_code.as_deref(),
+                Some("would-overwrite-source")
+            );
+            assert!(fs::read(&source).unwrap() == before);
+            assert!(fs::read(&protected.path).unwrap() == original);
+            assert!(fs::read(&alias).unwrap() == original);
+        }
+    }
+
+    #[test]
+    fn when_an_external_writer_wins_neither_rename_nor_skip_clobbers_it() {
+        for policy in [OnExists::Skip, OnExists::Rename] {
+            let dir = tempfile::tempdir().unwrap();
+            let mut opts = options(dir.path(), policy);
+            let a = source(dir.path(), "a", "main.aep", 26);
+            let b = source(dir.path(), "b", "main (2).aep", 24);
+            opts.pattern = "output".into();
+            let wanted = dir.path().join("output.aep");
+            let events = Mutex::new(Vec::new());
+            run_batch(vec![a, b], &opts, &[], &AtomicBool::new(false), &|e| {
+                if e.id == "a" && matches!(e.state, ProgressState::Running) {
+                    fs::write(&wanted, "other app").unwrap();
+                }
+                if !matches!(e.state, ProgressState::Running) {
+                    events.lock().unwrap().push(e);
+                }
+            });
+            assert_eq!(fs::read(&wanted).unwrap(), b"other app");
+            let events = events.into_inner().unwrap();
+            if opts.on_exists == OnExists::Skip {
+                assert!(events
+                    .iter()
+                    .all(|e| matches!(e.state, ProgressState::Skipped)));
+                assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 3);
+            } else {
+                for e in events {
+                    let path = PathBuf::from(e.output_path.unwrap());
+                    let n = if e.id == "a" { 3 } else { 2 };
+                    assert_eq!(path, dir.path().join(format!("output ({n}).aep")));
+                }
+                assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 5);
+            }
+        }
+    }
+
+    #[test]
+    fn failed_publication_does_not_leave_a_temporary_or_partial_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let dest = dir.path().join("main_AE2023.aep");
+        fs::create_dir(&dest).unwrap();
+        let job = source(dir.path(), "a", "main.aep", 26);
+        let outcome = run_job(&job, &options(dir.path(), OnExists::Overwrite));
+        assert!(matches!(outcome, Outcome::Failed("write-failed")));
+        assert!(dest.is_dir());
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn a_stop_finishes_started_files_and_does_not_start_the_rest() {
+        let dir = tempfile::tempdir().unwrap();
+        let jobs = (0..10)
+            .map(|i| source(dir.path(), &i.to_string(), &format!("{i}.aep"), 26))
+            .collect();
+        let events = Mutex::new(Vec::new());
+        let cancel = AtomicBool::new(false);
+        run_batch(
+            jobs,
+            &options(dir.path(), OnExists::Rename),
+            &[],
+            &cancel,
+            &|e| {
+                if matches!(e.state, ProgressState::Running) {
+                    cancel.store(true, Ordering::Relaxed);
+                }
+                events.lock().unwrap().push(e);
+            },
+        );
+        let events = events.into_inner().unwrap();
+        let started = events
+            .iter()
+            .filter(|e| matches!(e.state, ProgressState::Running))
+            .count();
+        let completed = events
+            .iter()
+            .filter(|e| matches!(e.state, ProgressState::Done))
+            .count();
+        let cancelled = events
+            .iter()
+            .filter(|e| matches!(e.state, ProgressState::Cancelled))
+            .count();
+        assert!((1..=MAX_PARALLEL).contains(&started));
+        assert_eq!(started, completed);
+        assert_eq!(completed + cancelled, 10);
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 10 + completed);
     }
 }

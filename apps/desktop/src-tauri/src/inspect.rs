@@ -1,8 +1,12 @@
 //! Real `inspect_paths`: identifies files with `aep-core` from their first 64 KiB.
 
 use crate::models::*;
+use aep_core::convert::targets_for_format;
 use aep_core::inspect::{inspect, FileKind as CoreKind};
-use aep_core::version::{release_name, AppVersion, FormatVersion, Platform as CorePlatform};
+use aep_core::version::{
+    release_for_format, release_name, AppVersion, FormatVersion, Platform as CorePlatform,
+    NEWEST_KNOWN_FORMAT, NEWEST_KNOWN_MAJOR,
+};
 use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::Read;
@@ -10,10 +14,6 @@ use std::path::{Path, PathBuf};
 
 const PREFIX_LEN: u64 = 64 * 1024;
 const FOLDER_EXTENSIONS: [&str; 3] = ["aep", "aet", "ffx"];
-/// Newest After Effects major this app knows about.
-const NEWEST_KNOWN_MAJOR: u8 = 27;
-/// Newest file format major the converter knows (After Effects 27 writes 98).
-const NEWEST_KNOWN_FORMAT: u16 = 98;
 
 fn extension(path: &Path) -> String {
     path.extension()
@@ -102,6 +102,8 @@ fn describe(path: &Path) -> FileInfo {
         path: key,
         size: fs::metadata(path).map(|m| m.len()).unwrap_or(0),
         kind: FileKind::Unknown,
+        release: None,
+        targets: Vec::new(),
         version: None,
         format: None,
         problem: None,
@@ -125,8 +127,13 @@ fn describe(path: &Path) -> FileInfo {
                 Some(head) => {
                     info.version = Some(version(head.app));
                     info.format = Some(format(head.format));
-                    if head.app.major() > NEWEST_KNOWN_MAJOR {
+                    info.release = release_name(head.app.major());
+                    if head.app.major() > NEWEST_KNOWN_MAJOR
+                        || head.format.major > NEWEST_KNOWN_FORMAT
+                    {
                         info.problem = Some(Problem::TooNew);
+                    } else {
+                        info.targets = targets_for_format(head.format);
                     }
                 }
                 None => info.problem = Some(Problem::Damaged),
@@ -137,7 +144,10 @@ fn describe(path: &Path) -> FileInfo {
             info.format = found.preset_format.map(format);
             match found.preset_format {
                 Some(f) if f.major > NEWEST_KNOWN_FORMAT => info.problem = Some(Problem::TooNew),
-                Some(_) => {}
+                Some(f) => {
+                    info.release = release_for_format(f.major);
+                    info.targets = targets_for_format(f);
+                }
                 None => info.problem = Some(Problem::Damaged),
             }
         }
@@ -163,13 +173,6 @@ mod tests {
     use super::*;
 
     const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../tests/fixtures");
-
-    fn temp_dir(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("aep-inspect-{name}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
-        dir
-    }
 
     fn one(path: &Path) -> FileInfo {
         let mut rows = inspect_paths(&[path.to_string_lossy().into_owned()]);
@@ -202,16 +205,17 @@ mod tests {
 
     #[test]
     fn aet_extension_gives_a_template() {
-        let dir = temp_dir("aet");
+        let dir = tempfile::tempdir().unwrap();
+        let dir = dir.path();
         let file = dir.join("t.aet");
         fs::copy(Path::new(FIXTURES).join("TEST22-x.aep"), &file).unwrap();
         assert!(one(&file).kind == FileKind::Template);
-        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
     fn sidecar_text_empty_and_missing() {
-        let dir = temp_dir("bad");
+        let dir = tempfile::tempdir().unwrap();
+        let dir = dir.path();
         let sidecar = dir.join("._x.aep");
         fs::write(&sidecar, [0x00, 0x05, 0x16, 0x07, 1, 2, 3, 4]).unwrap();
         let info = one(&sidecar);
@@ -229,19 +233,18 @@ mod tests {
             one(&dir.join("missing.aep")).problem,
             Some(Problem::Unreadable)
         ));
-        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
     fn folder_expands_to_sorted_aep_files_only() {
-        let dir = temp_dir("folder");
+        let dir = tempfile::tempdir().unwrap();
+        let dir = dir.path();
         fs::copy(Path::new(FIXTURES).join("TEST26-x.aep"), dir.join("b.AEP")).unwrap();
         fs::copy(Path::new(FIXTURES).join("TEST22-x.aep"), dir.join("a.aep")).unwrap();
         fs::write(dir.join("readme.txt"), "x").unwrap();
         let rows = inspect_paths(&[dir.to_string_lossy().into_owned()]);
         let names: Vec<_> = rows.iter().map(|r| r.name.as_str()).collect();
         assert_eq!(names, ["a.aep", "b.AEP"]);
-        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -251,5 +254,60 @@ mod tests {
         let rows = inspect_paths(&[p.clone(), p.clone()]);
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].id, inspect_paths(&[p])[0].id);
+    }
+
+    #[test]
+    fn wire_data_identifies_eligible_targets_and_release() {
+        for (name, release, targets) in [
+            ("TEST22-x.aep", "2022", vec![]),
+            ("TEST23-x.aep", "2023", vec![22]),
+            ("TEST24-x.aep", "2024", vec![23, 22]),
+            ("TEST26-x.aep", "2026", vec![25, 24, 23, 22]),
+        ] {
+            let row = serde_json::to_value(one(&Path::new(FIXTURES).join(name))).unwrap();
+            assert_eq!(row["targets"], serde_json::json!(targets));
+            assert_eq!(row["release"], release);
+        }
+    }
+
+    #[test]
+    fn templates_and_presets_share_the_2027_target_list() {
+        use aep_core::riff::{Node, RiffFile};
+        let dir = tempfile::tempdir().unwrap();
+        for (name, kind, form, header) in [
+            (
+                "project.aep",
+                FileKind::Project,
+                *b"Egg!",
+                [0, 98, 0, 6, 0x0f, 0x18, 6, 78, 0, 0, 0, 0],
+            ),
+            (
+                "template.aet",
+                FileKind::Template,
+                *b"Egg!",
+                [0, 98, 0, 6, 0x0f, 0x18, 6, 78, 0, 0, 0, 0],
+            ),
+            (
+                "preset.ffx",
+                FileKind::Preset,
+                *b"FaFX",
+                [0, 0, 0, 3, 0, 0, 0, 98, 0, 0, 0, 6],
+            ),
+        ] {
+            let path = dir.path().join(name);
+            let data = RiffFile {
+                form,
+                children: vec![Node::Chunk {
+                    id: *b"head",
+                    data: header.to_vec(),
+                }],
+                trailer: vec![],
+            };
+            fs::write(&path, data.to_bytes()).unwrap();
+            let row = one(&path);
+            assert!(row.kind == kind);
+            assert_eq!(row.release, Some("2027"));
+            assert_eq!(row.targets, [26, 25, 24, 23, 22]);
+        }
     }
 }

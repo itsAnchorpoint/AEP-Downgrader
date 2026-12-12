@@ -1,10 +1,10 @@
 use crate::engine;
 use crate::inspect;
 use crate::models::*;
+use crate::operations::Operations;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
-use tauri::{AppHandle, Emitter};
+use std::sync::atomic::Ordering;
+use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_opener::OpenerExt;
 
 const PROGRESS_EVENT: &str = "convert://progress";
@@ -29,34 +29,45 @@ pub async fn preflight(path: String, target: u32) -> Result<Preflight, String> {
         .map_err(|e| e.to_string())
 }
 
-/// The cancel flag of the batch that runs now (one batch at a time).
-static CANCEL: Mutex<Option<Arc<AtomicBool>>> = Mutex::new(None);
-
 #[tauri::command]
-pub fn convert(app: AppHandle, jobs: Vec<Job>, options: OutputOptions) {
-    let emit = move |event: ProgressEvent| {
-        // A closed window is not worth failing a conversion over.
-        let _ = app.emit(PROGRESS_EVENT, event);
-    };
-    for job in &jobs {
-        emit(ProgressEvent {
-            id: job.id.clone(),
-            state: ProgressState::Queued,
-            output_path: None,
-            error_code: None,
-        });
-    }
-    let cancel = Arc::new(AtomicBool::new(false));
-    *CANCEL.lock().expect("cancel lock") = Some(cancel.clone());
-    std::thread::spawn(move || engine::run_batch(jobs, &options, &cancel, &emit));
+pub fn convert(
+    app: AppHandle,
+    jobs: Vec<Job>,
+    options: OutputOptions,
+    protected_sources: Vec<String>,
+) -> Result<(), &'static str> {
+    app.state::<Operations>().begin_batch()?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let operations = app.state::<Operations>();
+        let emit = |event: ProgressEvent| {
+            let _ = app.emit(PROGRESS_EVENT, event);
+        };
+        for job in &jobs {
+            emit(ProgressEvent {
+                id: job.id.clone(),
+                state: ProgressState::Queued,
+                output_path: None,
+                error_code: None,
+            });
+        }
+        engine::run_batch(
+            jobs,
+            &options,
+            &protected_sources,
+            &operations.cancel,
+            &emit,
+        );
+        if operations.finish_batch() {
+            app.exit(0);
+        }
+    });
+    Ok(())
 }
 
 /// Stops the running batch after the files that are converting now.
 #[tauri::command]
-pub fn cancel_conversion() {
-    if let Some(cancel) = CANCEL.lock().expect("cancel lock").as_ref() {
-        cancel.store(true, Ordering::Relaxed);
-    }
+pub fn cancel_conversion(operations: State<'_, Operations>) {
+    operations.cancel.store(true, Ordering::Relaxed);
 }
 
 #[tauri::command]
