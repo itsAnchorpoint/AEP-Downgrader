@@ -51,7 +51,7 @@ jobs:
         working-directory: site
     steps:
       - uses: actions/checkout@v5
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 12
       - uses: actions/setup-node@v5
@@ -99,7 +99,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 12
       - uses: actions/setup-node@v5
@@ -136,7 +136,7 @@ jobs:
         env:
           # Tauri skips the Finder step that lays out the disk image window when CI=true.
           TAURI_BUNDLER_DMG_IGNORE_CI: "true"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: AEP-Downgrader-${{ matrix.name }}
           if-no-files-found: error
