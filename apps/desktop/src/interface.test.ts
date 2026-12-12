@@ -44,7 +44,7 @@ it("renders the Rust fixture in Russian and counts the loss again on completion"
   expect(host.textContent).toContain("Изменений: 1");
   expect(host.textContent).toContain("Shadow Color");
   expect(host.textContent).not.toContain("слоёв");
-  expect(host.textContent).not.toContain("Потерь не выявлено");
+  expect(host.textContent).not.toContain("Потерь не найдено");
   await act(async () => {
     await state().convert();
     state().handleProgress({ id, state: "done", outputPath: "/out/result.aep" });

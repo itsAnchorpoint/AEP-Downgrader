@@ -4,18 +4,18 @@ All notable changes to AEP Downgrader. The format follows [Keep a Changelog](htt
 
 ## [Unreleased] 2.0.0
 
-AEP Downgrader 2.0 is a rewrite. Its conversion rules are based on comparing projects saved by After Effects with the copies it makes through **Save a Copy As**.
+AEP Downgrader 2.0 is a rewrite. It no longer just edits the file header: it makes the changes After Effects makes in **Save a Copy As**, found by comparing projects with the copies After Effects saved from them.
 
 ### Added
 
 - A new desktop app for Windows, macOS and Linux. Drop files or whole folders, see which After Effects version saved each one, and convert several at once.
-- A report before conversion lists detected changes, missing effects and blocking issues. Conversion waits for all checks to finish.
+- A report for every file before anything is written: what changes in the copy, which effects the older version lacks and what blocks conversion. **Convert** waits until every file is checked.
 - Conversion to After Effects 2026, 2025, 2024, 2023 and 2022 (see the compatibility table in the README).
 - Files from After Effects 2027 can be converted.
 - Templates (`.aet`) and animation presets (`.ffx`) are converted too, with the same rules as projects.
 - Every target is labeled **Verified** or **Experimental**. Verified means converted files were opened in a real After Effects of that version. Today that is 2024 only.
 - Settings: where to save copies, the file name pattern, what to do when a file already exists (add a number, overwrite or skip), and automatic update checks on or off.
-- All files in the queue are protected from overwrite, even when skipped. Outputs with matching names are resolved in queue order.
+- Files in the queue are never overwritten, even ones that aren’t converted. When two copies would get the same name, the queue order decides.
 - **Stop** during a conversion: files already converting finish, the rest are left out. Keyboard shortcuts: Ctrl+O (⌘O) to add files, Ctrl+Enter (⌘↩) to convert.
 - Updates inside the app. It checks GitHub at most once a day, shows the release notes, and installs a new version when you click **Update**, after checking its signature. After an update it shows what changed. Works for the Windows installer and portable app, the macOS app and the Linux AppImage. The update check is the only network request the app makes, and it can be turned off.
 - A portable Windows version: one `.exe`, no installation, settings kept next to it.

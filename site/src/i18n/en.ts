@@ -26,7 +26,7 @@ export const en = glue({
     titleBefore: "New projects.",
     plate: "Older",
     titleAfter: "After Effects.",
-    lead: "AEP Downgrader makes a copy of your project, template or preset for an older version of After Effects. Its conversion rules come from comparing files saved by After Effects itself.",
+    lead: "AEP Downgrader makes a copy of your project, template or preset for an older version of After Effects. It makes the changes After Effects itself makes in Save a Copy As, right on your computer.",
     downloadFor: "Download for {os}",
     download: "Download",
     otherSystems: "Other systems",
@@ -73,7 +73,7 @@ export const en = glue({
     titleBefore: "Know what changes ",
     plate: "before",
     titleAfter: " you convert.",
-    lead: "Before you save a copy, the report shows the changes the app found and anything that blocks conversion. Files in the list are protected from being overwritten.",
+    lead: "Before anything is written, the report shows what changes in the copy and what blocks conversion. Originals are never changed.",
     alt: "AEP Downgrader with four files in the list. The report for one of them says what changes in a copy for After Effects 2024.",
   },
   privacy: {

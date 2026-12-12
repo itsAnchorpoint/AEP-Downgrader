@@ -38,8 +38,8 @@
     },
     "experimental": "Copies for After Effects {{year}} haven’t been opened in it yet. Keep your originals.",
     "nothingToConvert": "None of these files can be converted to After Effects {{year}}.",
-    "retry": "Retry check",
-    "noTarget": "No older target is available for these files."
+    "retry": "Check again",
+    "noTarget": "None of these files can be converted to an older version."
   },
   "file": {
     "version": "After Effects {{name}}",
@@ -71,7 +71,7 @@
   },
   "report": {
     "for": "Copy for",
-    "safe": "All source files in the queue are protected.",
+    "safe": "Originals are never changed.",
     "loading": "Checking the file…",
     "saved": "Saved in"
   },
@@ -79,7 +79,7 @@
     "layer-style-option-removed_one": "{{count}} layer style option that older versions don’t have will be removed",
     "layer-style-option-removed_other": "{{count}} layer style options that older versions don’t have will be removed",
     "3d-material-removed": "3D material settings will be removed ({{count}})",
-    "newer-data-removed": "Data entries used only by newer versions will be omitted ({{count}}).",
+    "newer-data-removed": "Data that only newer versions use won’t be in the copy ({{count}})",
     "matte-not-adjacent_one": "{{count}} layer uses a track matte that is not the layer directly above it",
     "matte-not-adjacent_other": "{{count}} layers use a track matte that is not the layer directly above them",
     "matte-not-adjacent-hint": "After Effects 2022 only takes the matte from the layer directly above. Choose 2023 or newer, or move each matte layer right above the layer that uses it.",
@@ -99,10 +99,10 @@
     "file-unreadable": "This file can’t be read, so it can’t be converted.",
     "unknown": "Unknown note ({{code}})",
     "plugins-kept-hint": "They stay in the file. Install them in the older After Effects too, or it shows them as missing.",
-    "effects-removed-hint": "They stay in the file. After Effects may list them as missing.",
-    "shadow-color-removed": "Shadow Color properties removed in the copy ({{count}})",
-    "light-environment-removed": "Environment light parameters removed in the copy ({{count}})",
-    "layer-records-shortened": "Layer records stored in the older format ({{count}})"
+    "effects-removed-hint": "They stay in the file, and After Effects shows them as missing.",
+    "shadow-color-removed": "Shadow Color properties will be removed ({{count}})",
+    "light-environment-removed": "Environment light settings will be removed ({{count}})",
+    "layer-records-shortened": "Layer records will be saved in the older format ({{count}})"
   },
   "converting": {
     "title": "Converting",
@@ -124,7 +124,7 @@
   "error": {
     "write-failed": "Couldn’t save the copy. Check that the folder is writable and the disk has space.",
     "unreadable": "Couldn’t read the file",
-    "would-overwrite-source": "The copy would replace a file in the queue. Choose another name or folder.",
+    "would-overwrite-source": "The copy would replace an original in the queue. Change the name pattern or the folder in Settings.",
     "not-a-downgrade": "Already saved in this version or an older one",
     "unsupported-target": "This target version isn’t supported yet",
     "unsupported-source": "Saved in a version the app doesn’t know yet",
@@ -132,7 +132,7 @@
     "damaged": "The file looks damaged",
     "matte-not-adjacent": "A matte layer isn’t directly above the layer that uses it",
     "unknown": "Conversion failed",
-    "output-conflict": "Another copy in this batch has the same name. Select Add a number or choose another folder."
+    "output-conflict": "Another copy in this batch gets the same name. In Settings, choose Add a number or another folder."
   },
   "done": {
     "title_one": "{{count}} file converted",
@@ -220,7 +220,7 @@
     "checkFailed": "Couldn’t reach GitHub. Check your internet connection.",
     "groupFiles": "Saving",
     "groupLook": "Appearance",
-    "overwriteHint": "Replaces any file with the same name outside the queue. All queued originals are protected.",
+    "overwriteHint": "Replaces any file with the same name, except originals in the queue.",
     "patternSame": {
       "rename": "The name matches the original. A number will be added to the copy.",
       "skip": "The name matches the original. The file will be skipped.",
