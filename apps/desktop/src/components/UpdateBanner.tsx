@@ -8,6 +8,7 @@ export function UpdateBanner() {
   const { t } = useTranslation();
   const update = useAppStore((s) => s.update);
   const setWhatsNewOpen = useAppStore((s) => s.setWhatsNewOpen);
+  const updateLocked = useAppStore((s) => s.phase === "converting" || s.updateChecking);
   const installUpdate = useAppStore((s) => s.installUpdate);
   const restartApp = useAppStore((s) => s.restartApp);
   const dismiss = useAppStore((s) => s.dismissUpdateBanner);
@@ -53,22 +54,22 @@ export function UpdateBanner() {
               <Button variant="link" onClick={() => setWhatsNewOpen(true, "update")}>
                 {t("update.whatsNew")}
               </Button>
-              <Button className={primary} onClick={() => void installUpdate()}>
+              <Button className={primary} disabled={updateLocked} onClick={() => void installUpdate()}>
                 {manual ? t("update.download") : t("update.action")}
               </Button>
             </>
           )}
           {update.status === "installed" && (
-            <Button className={primary} onClick={() => void restartApp()}>
+            <Button className={primary} disabled={updateLocked} onClick={() => void restartApp()}>
               {t("update.restart")}
             </Button>
           )}
           {update.status === "failed" && (
-            <Button className={primary} onClick={() => void installUpdate()}>
+            <Button className={primary} disabled={updateLocked} onClick={() => void installUpdate()}>
               {t("update.download")}
             </Button>
           )}
-          {!busy && (
+          {!busy && update.status !== "installed" && (
             <IconButton
               label={t("update.dismiss")}
               onClick={dismiss}

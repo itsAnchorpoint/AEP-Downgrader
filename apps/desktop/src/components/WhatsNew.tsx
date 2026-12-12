@@ -110,6 +110,7 @@ export function WhatsNew() {
   const view = useAppStore((s) => s.whatsNewView);
   const since = useAppStore((s) => s.whatsNewSince);
   const update = useAppStore((s) => s.update);
+  const updateLocked = useAppStore((s) => s.phase === "converting" || s.updateChecking);
   const installUpdate = useAppStore((s) => s.installUpdate);
   const restartApp = useAppStore((s) => s.restartApp);
   const showUpdate = view === "update" && update.status !== "none";
@@ -179,11 +180,11 @@ export function WhatsNew() {
                     </Button>
                     <span className="text-xs text-muted">{t("whatsNew.foot")}</span>
                     {update.status === "available" || update.status === "failed" ? (
-                      <Button variant="primary" className="ml-auto h-11 text-base" onClick={() => void installUpdate()}>
+                      <Button variant="primary" className="ml-auto h-11 text-base" disabled={updateLocked} onClick={() => void installUpdate()}>
                         {t(manual ? "whatsNew.downloadVersion" : "whatsNew.updateTo", { version: update.version })}
                       </Button>
                     ) : update.status === "installed" ? (
-                      <Button variant="primary" className="ml-auto h-11 text-base" onClick={() => void restartApp()}>
+                      <Button variant="primary" className="ml-auto h-11 text-base" disabled={updateLocked} onClick={() => void restartApp()}>
                         {t("update.restart")}
                       </Button>
                     ) : (

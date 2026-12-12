@@ -1,11 +1,11 @@
-import { CircleAlert, CircleCheck, CircleMinus, FlaskConical, Info, MinusCircle, OctagonX, Plug, Puzzle, ShieldCheck } from "lucide-react";
+import { CircleAlert, CircleCheck, CircleMinus, Info, MinusCircle, OctagonX, Plug, Puzzle, ShieldCheck } from "lucide-react";
 import { motion } from "motion/react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { isIgnored } from "../lib/files";
 import { versionNumber } from "../lib/format";
-import type { FileInfo, Note, Preflight } from "../lib/ipc-types";
-import { useAppStore } from "../store";
+import type { FileInfo, Note } from "../lib/ipc-types";
+import { type Check, useAppStore } from "../store";
 import { DetailsButton } from "./LogPanel";
 import { StatusBadge } from "./ui";
 
@@ -13,6 +13,7 @@ type Look = { icon: typeof Info; color: string };
 
 const BY_SEVERITY: Record<Note["severity"], Look> = {
   info: { icon: Info, color: "text-muted" },
+  change: { icon: MinusCircle, color: "text-warn" },
   warn: { icon: CircleAlert, color: "text-warn" },
   block: { icon: OctagonX, color: "text-danger" },
 };
@@ -23,7 +24,6 @@ const BY_CODE: Record<string, Look> = {
   "3d-material-removed": { icon: MinusCircle, color: "text-warn" },
   "newer-data-removed": { icon: MinusCircle, color: "text-warn" },
   "plugins-kept": { icon: Plug, color: "text-muted" },
-  "experimental-target": { icon: FlaskConical, color: "text-warn" },
   "no-changes": { icon: CircleCheck, color: "text-ok" },
 };
 
@@ -46,7 +46,7 @@ function Line({ icon: Icon, color, bold, text, hint }: Look & { bold: boolean; t
   return (
     <li className="flex items-start gap-2.5">
       <Icon className={`mt-px size-5 shrink-0 ${color}`} aria-hidden strokeWidth={2.25} />
-      <span>
+      <span className="min-w-0 wrap-anywhere">
         <span className={bold ? "font-bold" : ""}>{text}</span>
         {hint && <span className="mt-0.5 block text-xs leading-snug text-muted">{hint}</span>}
       </span>
@@ -60,7 +60,7 @@ function SavedIn({ file }: { file: FileInfo }) {
   const v = file.version;
   if (!v) return null;
   const parts = [
-    v.name ? t("file.version", { name: v.name }) : t("file.versionPlain"),
+    file.release ? t("file.version", { name: file.release }) : t("file.versionPlain"),
     `${versionNumber(v)}${v.release ? "" : ` ${t("file.beta")}`}`,
     t("file.build", { build: v.build }),
     v.platform !== "unknown" ? t(`platform.${v.platform}`) : null,
@@ -72,7 +72,7 @@ function SavedIn({ file }: { file: FileInfo }) {
   );
 }
 
-export function Report({ id, file, report, year }: { id: string; file: FileInfo; report?: Preflight; year: string }) {
+export function Report({ id, file, report, year }: { id: string; file: FileInfo; report?: Check; year: string }) {
   const { t } = useTranslation();
   const noteText = useNoteText();
   const status = useAppStore((s) => s.targets.find((x) => x.major === report?.target)?.status);
@@ -99,15 +99,15 @@ export function Report({ id, file, report, year }: { id: string; file: FileInfo;
       </>
     );
   } else if (!report) {
+    body = <p className="text-muted">{t("queue.noTarget")}</p>;
+  } else if (report.status === "failed") {
+    body = <p className="text-danger">{t("queue.summary.failed")} <DetailsButton fileId={file.id} name={file.name} /></p>;
+  } else if (report.status === "pending") {
     body = <p className="text-muted">{t("report.loading")}</p>;
   } else {
-    // The experimental note is last; a file with nothing else to say loses nothing.
-    const experimental = report.notes.filter((n) => n.code === "experimental-target");
-    const rest = report.notes.filter((n) => n.code !== "experimental-target");
-    const notes: Note[] = [
-      ...(rest.length ? rest : report.blocked ? [] : [{ severity: "info" as const, code: "no-changes", params: { year } }]),
-      ...experimental,
-    ];
+    const notes: Note[] = report.notes.length || report.blocked
+      ? report.notes
+      : [{ severity: "info", code: "no-changes", params: { year } }];
     body = (
       <>
         <SavedIn file={file} />

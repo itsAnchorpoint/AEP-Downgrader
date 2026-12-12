@@ -4,17 +4,18 @@ All notable changes to AEP Downgrader. The format follows [Keep a Changelog](htt
 
 ## [Unreleased] 2.0.0
 
-AEP Downgrader 2.0 is a rewrite. It no longer just edits the file header. It makes the same changes After Effects makes when you choose **Save a Copy As** an older version.
+AEP Downgrader 2.0 is a rewrite. Its conversion rules are based on comparing projects saved by After Effects with the copies it makes through **Save a Copy As**.
 
 ### Added
 
 - A new desktop app for Windows, macOS and Linux. Drop files or whole folders, see which After Effects version saved each one, and convert several at once.
-- A report for every file: what will change in the copy for the chosen version, and what will be lost, before anything is written. Each file also says it in a word: nothing lost, a number of changes, or can't convert.
+- A report before conversion lists detected changes, missing effects and blocking issues. Conversion waits for all checks to finish.
 - Conversion to After Effects 2026, 2025, 2024, 2023 and 2022 (see the compatibility table in the README).
 - Files from After Effects 2027 can be converted.
 - Templates (`.aet`) and animation presets (`.ffx`) are converted too, with the same rules as projects.
 - Every target is labeled **Verified** or **Experimental**. Verified means converted files were opened in a real After Effects of that version. Today that is 2024 only.
 - Settings: where to save copies, the file name pattern, what to do when a file already exists (add a number, overwrite or skip), and automatic update checks on or off.
+- All files in the queue are protected from overwrite, even when skipped. Outputs with matching names are resolved in queue order.
 - **Stop** during a conversion: files already converting finish, the rest are left out. Keyboard shortcuts: Ctrl+O (⌘O) to add files, Ctrl+Enter (⌘↩) to convert.
 - Updates inside the app. It checks GitHub at most once a day, shows the release notes, and installs a new version when you click **Update**, after checking its signature. After an update it shows what changed. Works for the Windows installer and portable app, the macOS app and the Linux AppImage. The update check is the only network request the app makes, and it can be turned off.
 - A portable Windows version: one `.exe`, no installation, settings kept next to it.

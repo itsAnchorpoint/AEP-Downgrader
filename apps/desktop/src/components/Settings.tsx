@@ -1,3 +1,4 @@
+import { useShallow } from "zustand/react/shallow";
 import * as Switch from "@radix-ui/react-switch";
 import { ArrowLeft, ExternalLink, Heart, ShieldCheck } from "lucide-react";
 import type { ReactNode } from "react";
@@ -7,7 +8,7 @@ import { ipc } from "../lib/ipc";
 import { REPO_URL, supportUrl } from "../lib/links";
 import { outputName } from "../lib/pattern";
 import { ACCENTS, usesOwnAccent } from "../lib/settings";
-import { useAppStore } from "../store";
+import { updateBusy, useAppStore } from "../store";
 import { Button, Segmented } from "./ui";
 
 /** A titled group of rows, like a ruled ledger. */
@@ -34,8 +35,13 @@ function Row({ title, hint, children }: { title: ReactNode; hint?: ReactNode; ch
 
 export function Settings() {
   const { t, i18n } = useTranslation();
-  const { settings, targets, target } = useAppStore();
-  const { updateSettings, chooseFolder, setView, checkUpdate, updateChecking, updateCheckResult } = useAppStore();
+  const [settings, targets, target] = useAppStore(
+    useShallow((s) => [s.settings, s.targets, s.target] as const),
+  );
+  const [updateSettings, chooseFolder, setView, checkUpdate, updateChecking, updateCheckResult] = useAppStore(
+    useShallow((s) => [s.updateSettings, s.chooseFolder, s.setView, s.checkUpdate, s.updateChecking, s.updateCheckResult] as const),
+  );
+  const updating = useAppStore(updateBusy);
   const checkResult = {
     "up-to-date": t("settings.upToDate"),
     found: t("settings.updateFound"),
@@ -43,7 +49,6 @@ export function Settings() {
   };
   const locked = usesOwnAccent(settings.theme);
   const year = targets.find((x) => x.major === target)?.name ?? "2024";
-  // A copy with the original's name can't go next to the original (the engine refuses it).
   const sameName = settings.location === "next-to-source" && outputName(settings.pattern, "Intro_v05.aep", year) === "Intro_v05.aep";
 
   return (
@@ -62,7 +67,10 @@ export function Settings() {
             <Segmented
               label={t("settings.save")}
               value={settings.location}
-              onChange={(location) => updateSettings({ location })}
+              onChange={(location) => {
+                if (location === "folder" && !settings.folder) void chooseFolder();
+                else updateSettings({ location });
+              }}
               options={[
                 { value: "next-to-source", label: t("settings.saveNext") },
                 { value: "folder", label: t("settings.saveFolder") },
@@ -88,7 +96,7 @@ export function Settings() {
                 <span className="font-mono font-bold text-fg select-text">
                   {outputName(settings.pattern, "Intro_v05.aep", year)}
                 </span>
-                {sameName && <span className="mt-1 block font-bold text-warn">{t("settings.patternSame")}</span>}
+                {sameName && <span className="mt-1 block font-bold text-warn">{t(`settings.patternSame.${settings.onExists}`)}</span>}
               </>
             }
           >
@@ -119,8 +127,8 @@ export function Settings() {
                 {t("settings.updatesSub")}{" "}
                 <Button
                   variant="link"
-                  className="min-h-0! px-0 align-baseline"
-                  disabled={updateChecking}
+                  className="min-h-0! px-0 align-baseline disabled:opacity-40"
+                  disabled={updateChecking || updating}
                   onClick={() => void checkUpdate(true)}
                 >
                   {updateChecking ? t("settings.checking") : t("settings.checkNow")}

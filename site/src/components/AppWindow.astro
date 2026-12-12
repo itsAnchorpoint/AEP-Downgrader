@@ -86,8 +86,8 @@ const targets = data.targets;
               <span class="aw-badge ok" data-aw-report-badge><Icon name="check" size={14} />{s("target.verified")}</span>
             </p>
             <ul data-aw-notes>
-              <li class="info"><Icon name="minus" size={18} /><span><b>{s("note.shadow-color-removed", { count: 2 })}</b></span></li>
-              <li class="warn"><Icon name="puzzle" size={18} /><span><b>{s("note.effects-removed", { count: 2, year: "2024", names: "Curl Noise, Unmult" })}</b><small>{s("note.effects-removed-hint")}</small></span></li>
+              <li class="warn"><Icon name="minus" size={18} /><span><b>{s("note.3d-material-removed", { count: 36 })}</b></span></li>
+              <li class="change"><Icon name="minus" size={18} /><span><b>{s("note.newer-data-removed", { count: 2065 })}</b></span></li>
             </ul>
             <p class="aw-safe"><Icon name="shield" size={15} />{s("report.safe")}</p>
           </div>
@@ -101,7 +101,7 @@ const targets = data.targets;
                   <b>{x.year}</b>
                   <small class:list={[x.status === "verified" ? "ok" : "exp"]}>
                     <Icon name={x.status === "verified" ? "check" : "flask"} size={13} />
-                    {x.status === "verified" ? s("target.verified") : s("target.experimental")}
+                    <span>{x.status === "verified" ? s("target.verified") : s("target.experimental")}</span>
                   </small>
                 </span>
               ))
@@ -538,12 +538,11 @@ const targets = data.targets;
   .aw-report li svg {
     margin-top: 1px;
   }
-  .aw-report li.warn svg {
+  .aw-report li.warn svg,
+  .aw-report li.change svg {
     color: var(--warn);
   }
-  .aw-report li.info svg {
-    color: var(--warn);
-  }
+  .aw-report li.info svg,
   .aw-report li.plain svg {
     color: var(--muted);
   }
@@ -890,8 +889,103 @@ const targets = data.targets;
       0 0 0 1.5px rgb(214 255 61 / 0.55),
       inset 0 1px 0 rgb(255 255 255 / 0.08);
   }
+  /* The demo scales like a screenshot. Real reports flow at reading size and grow with the notes.
+     Use the window's width because it can be narrower on a desktop than on a tablet. */
+  .aw-stage[data-mode="own"] {
+    container: report / inline-size;
+  }
   .aw-stage[data-mode="own"] .aw-frame {
     cursor: default;
+    aspect-ratio: auto;
+  }
+  .aw-stage[data-mode="own"] .aw {
+    position: relative;
+    width: 100%;
+    height: auto;
+    transform: none;
+  }
+  .aw-stage[data-mode="own"] .aw-list {
+    position: static;
+    padding: 48px clamp(14px, 3cqi, 24px) 20px;
+  }
+  .aw-stage[data-mode="own"] .aw-rows {
+    max-height: none;
+    overflow: visible;
+    overflow-wrap: anywhere;
+    user-select: text;
+  }
+  .aw-stage[data-mode="own"] .aw-report {
+    margin: 4px 0 16px;
+    padding: 16px;
+  }
+  .aw-stage[data-mode="own"] .aw-report:empty {
+    display: none;
+  }
+  .aw-stage[data-mode="own"] .aw-report-for {
+    flex-wrap: wrap;
+  }
+  .aw-stage[data-mode="own"] .aw-pick,
+  .aw-stage[data-mode="own"] .aw-bottom {
+    position: static;
+    margin-top: 16px;
+  }
+  .aw-stage[data-mode="own"] .aw-bottom {
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  .aw-stage[data-mode="own"] .aw-convert {
+    justify-content: center;
+    padding: 0 16px;
+    font-size: 17px;
+  }
+  @container report (max-width: 820px) {
+    .aw-tile {
+      padding: 10px 0;
+      justify-items: center;
+      gap: 6px;
+    }
+    .aw-tile b {
+      font-size: clamp(15px, 5cqi, 24px);
+    }
+    .aw-tile small span {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      clip-path: inset(50%);
+      overflow: hidden;
+    }
+    .aw-tiles {
+      gap: clamp(4px, 1cqi, 8px);
+    }
+  }
+  @container report (max-width: 560px) {
+    .aw-caption {
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .aw-head h3 {
+      gap: 6px;
+      font-size: 22px;
+    }
+    .aw-ghostbtn {
+      padding-inline: 10px;
+    }
+    .aw-row {
+      grid-template-columns: 50px minmax(0, 1fr);
+      gap: 8px 12px;
+      padding-inline: 0;
+    }
+    .aw-summary {
+      grid-column: 1 / -1;
+      white-space: normal;
+    }
+    .aw-bottom {
+      justify-content: center;
+    }
+    .aw-stage[data-mode="own"] .aw-convert {
+      width: 100%;
+      font-size: 16px;
+    }
   }
   .aw-frame:focus-visible {
     outline: 2px solid var(--lime);

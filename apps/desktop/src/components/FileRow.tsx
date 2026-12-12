@@ -1,10 +1,11 @@
 import { ChevronDown, CircleCheck, CircleMinus, LoaderCircle, OctagonX, TriangleAlert, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import type { ReactNode } from "react";
+import { memo, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { aeMajorForFormat, formatBytes, versionNumber } from "../lib/format";
+import { formatBytes, versionNumber } from "../lib/format";
 import { isIgnored } from "../lib/files";
-import type { FileInfo, Preflight } from "../lib/ipc-types";
+import type { Check } from "../store";
+import type { FileInfo } from "../lib/ipc-types";
 import { Report } from "./Report";
 
 /** Square tile with the file extension in mono, as on the drop screen; "!" for files that can't be converted. */
@@ -48,7 +49,7 @@ function MetaLine({ file }: { file: FileInfo }) {
   if (v) {
     version = (
       <>
-        <span className="truncate text-fg">{v.name ? t("file.version", { name: v.name }) : t("file.versionPlain")}</span>
+        <span className="truncate text-fg">{file.release ? t("file.version", { name: file.release }) : t("file.versionPlain")}</span>
         <Sep>
           <span className="shrink-0 font-mono text-xs font-bold text-fg">
             {versionNumber(v)}
@@ -57,10 +58,8 @@ function MetaLine({ file }: { file: FileInfo }) {
         </Sep>
       </>
     );
-  } else if (file.format) {
-    // Presets carry a format number but no version word; the format tells the release.
-    const major = aeMajorForFormat(file.format.major);
-    version = major !== null && <span className="truncate text-fg">{t("file.version", { name: String(2000 + major) })}</span>;
+  } else if (file.release) {
+    version = <span className="truncate text-fg">{t("file.version", { name: file.release })}</span>;
   }
   return (
     <>
@@ -75,7 +74,7 @@ function MetaLine({ file }: { file: FileInfo }) {
 type Summary = { text: string; tone: string; icon: ReactNode };
 
 /** What the report says, in a word, so nobody has to open it to know whether something is lost. */
-function useSummary(file: FileInfo, report?: Preflight): Summary {
+function useSummary(file: FileInfo, report?: Check): Summary {
   const { t } = useTranslation();
   const icon = "size-4 shrink-0";
   if (file.problem) {
@@ -84,20 +83,25 @@ function useSummary(file: FileInfo, report?: Preflight): Summary {
       : { text: t("state.blocked"), tone: "text-danger", icon: <OctagonX className={icon} aria-hidden /> };
   }
   if (!report) {
+    return { text: t("state.nothingToDo"), tone: "text-muted", icon: <CircleMinus className={icon} aria-hidden /> };
+  }
+  if (report.status === "failed") {
+    return { text: t("queue.summary.failed"), tone: "text-danger", icon: <OctagonX className={icon} aria-hidden /> };
+  }
+  if (report.status === "pending") {
     return {
       text: t("queue.summary.checking"),
       tone: "text-muted",
       icon: <LoaderCircle className={`${icon} animate-spin`} aria-hidden />,
     };
   }
-  if (report.blocked) {
+  if (report.status === "blocked") {
     const nothingToDo = report.notes.some((n) => n.code === "not-a-downgrade" || n.code === "target-not-older");
     return nothingToDo
       ? { text: t("state.nothingToDo"), tone: "text-muted", icon: <CircleMinus className={icon} aria-hidden /> }
       : { text: t("state.blocked"), tone: "text-danger", icon: <OctagonX className={icon} aria-hidden /> };
   }
-  // The experimental-target note is about the version, not this file: the target tile says it.
-  const changes = report.notes.filter((n) => n.severity !== "info" && n.code !== "experimental-target").length;
+  const changes = report.changeCount;
   return changes > 0
     ? {
         text: t("queue.summary.changes", { count: changes }),
@@ -107,7 +111,7 @@ function useSummary(file: FileInfo, report?: Preflight): Summary {
     : { text: t("queue.summary.clean"), tone: "text-muted", icon: <CircleCheck className={`${icon} text-ok`} aria-hidden /> };
 }
 
-export function FileRow({
+export const FileRow = memo(function FileRow({
   file,
   report,
   year,
@@ -117,12 +121,12 @@ export function FileRow({
   onRemove,
 }: {
   file: FileInfo;
-  report?: Preflight;
+  report?: Check;
   year: string;
   index: number;
   expanded: boolean;
-  onToggle: () => void;
-  onRemove: () => void;
+  onToggle: (id: string) => void;
+  onRemove: (id: string) => void;
 }) {
   const { t } = useTranslation();
   const reportId = `report-${file.id}`;
@@ -142,7 +146,7 @@ export function FileRow({
           aria-expanded={expanded}
           aria-controls={reportId}
           aria-label={`${file.name}: ${summary.text}. ${expanded ? t("queue.hideReport") : t("queue.showReport")}`}
-          onClick={onToggle}
+          onClick={() => onToggle(file.id)}
           className={`grid min-h-[60px] w-full grid-cols-[3rem_minmax(0,1fr)_auto_1.25rem] items-center gap-x-4 rounded-md py-2 pr-2 pl-1 text-left -outline-offset-2 transition-colors hover:bg-hover active:bg-press ${
             expanded ? "bg-hover" : ""
           }`}
@@ -151,7 +155,7 @@ export function FileRow({
           <span className="min-w-0">
             <span
               className={`block truncate text-[17px] font-extrabold tracking-tight ${file.problem ? "text-muted" : ""}`}
-              title={file.name}
+              title={file.path}
             >
               {file.name}
             </span>
@@ -159,7 +163,7 @@ export function FileRow({
               <MetaLine file={file} />
             </span>
           </span>
-          <span className={`flex items-center gap-1.5 text-sm font-bold whitespace-nowrap ${summary.tone}`}>
+          <span title={summary.text} className={`flex items-center gap-1.5 text-sm font-bold whitespace-nowrap ${summary.tone}`}>
             {summary.icon}
             <span className="max-[820px]:sr-only">{summary.text}</span>
           </span>
@@ -172,7 +176,7 @@ export function FileRow({
           type="button"
           aria-label={t("queue.remove")}
           title={t("queue.remove")}
-          onClick={onRemove}
+          onClick={() => onRemove(file.id)}
           className="grid size-8 place-items-center justify-self-end rounded-sm text-muted/70 transition-colors hover:bg-hover hover:text-fg active:bg-press"
         >
           <X className="size-4" aria-hidden />
@@ -183,4 +187,4 @@ export function FileRow({
       </AnimatePresence>
     </motion.li>
   );
-}
+});

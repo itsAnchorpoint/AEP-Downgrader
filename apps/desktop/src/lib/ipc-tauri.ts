@@ -15,7 +15,7 @@ export function createTauriIpc(): Ipc {
     inspectPaths: (paths) => invoke("inspect_paths", { paths }),
     listTargets: () => invoke("list_targets"),
     preflight: (path, target) => invoke("preflight", { path, target }),
-    convert: (jobs, options) => invoke("convert", { jobs, options }),
+    convert: (jobs, options, protectedSources) => invoke("convert", { jobs, options, protectedSources }),
     cancelConversion: () => invoke("cancel_conversion"),
     revealInFolder: (path) => invoke("reveal_in_folder", { path }),
     onProgress: (handler) => listen<ProgressEvent>("convert://progress", (e) => handler(e.payload)),

@@ -54,12 +54,12 @@ export function StatusBadge({
   const { t } = useTranslation();
   const Icon = status === "verified" ? Check : FlaskConical;
   const color = quiet ? "text-muted" : status === "verified" ? "text-ok" : "text-warn";
-  const shape = pill ? "rounded-full px-2.5 py-0.5 shadow-[inset_0_0_0_1.5px_currentColor]" : "";
+  const shape = pill ? "rounded-full px-2.5 py-0.5 shadow-[inset_0_0_0_1.5px_currentColor]" : "max-[900px]:gap-0.5 max-[900px]:text-[11px]";
   return (
     <span className={`inline-flex items-center gap-1 text-xs font-bold ${color} ${shape}`}>
       <Icon className="size-3" aria-hidden strokeWidth={3} />
       {/* A quiet badge in a narrow window keeps only its icon; the tile's tooltip says the word. */}
-      <span className={quiet ? "max-[820px]:sr-only" : ""}>{t(`target.${status}`)}</span>
+      <span className={quiet ? "max-[900px]:sr-only" : ""}>{t(`target.${status}`)}</span>
     </span>
   );
 }

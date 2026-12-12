@@ -5,7 +5,6 @@
 type Status = "verified" | "experimental";
 interface PageData {
   lang: string;
-  downloads: Record<string, string>;
   os: Record<OS, string>;
   heroDownloadFor: string;
   targets: { year: number; major: number; status: Status; basis: string }[];
@@ -25,27 +24,27 @@ function detectOS(): OS | null {
   if (/linux|x11/i.test(platform) || /linux|x11/i.test(ua)) return "linux";
   return null;
 }
-const fileFor: Record<OS, string> = {
-  windows: data.downloads.windowsSetup,
-  macos: data.downloads.macos,
-  linux: data.downloads.appimage,
-};
 const os = detectOS();
+const systemRow = os ? document.querySelector(`[data-os-row="${os}"]`) : null;
+
+// Each OS row owns its selection, including the default rendered by Astro.
+export function currentDownload() {
+  return systemRow?.querySelector<HTMLAnchorElement>(".dl-btn")?.href ?? "#download";
+}
+
+function syncDownloads() {
+  const href = currentDownload();
+  for (const button of document.querySelectorAll<HTMLAnchorElement>("[data-os-download]")) button.href = href;
+}
 
 // The download for this system: the hero button, the row in the download section, the first-launch tab.
-if (os) {
-  for (const button of document.querySelectorAll<HTMLAnchorElement>("[data-os-download]")) {
-    button.href = fileFor[os];
-    const label = button.querySelector("[data-os-label]");
-    if (label) label.textContent = fmt(data.heroDownloadFor, { os: data.os[os] });
-  }
-  const row = document.querySelector(`[data-os-row="${os}"]`);
-  if (row) {
-    row.classList.add("current");
-    const button = row.querySelector(".dl-btn");
-    button?.classList.replace("btn-secondary", "btn-primary");
-    row.parentElement?.prepend(row);
-  }
+if (os && systemRow) {
+  syncDownloads();
+  const label = document.querySelector("[data-os-label]");
+  if (label) label.textContent = fmt(data.heroDownloadFor, { os: data.os[os] });
+  systemRow.classList.add("current");
+  systemRow.querySelector(".dl-btn")?.classList.replace("btn-secondary", "btn-primary");
+  systemRow.parentElement?.prepend(systemRow);
 }
 
 // Radio groups made of buttons: click and arrow keys move the choice.
@@ -144,8 +143,6 @@ for (const group of document.querySelectorAll(".dl-row .segmented")) {
     const text = row?.querySelector("[data-text-out]");
     if (link && button.dataset.href) link.href = button.dataset.href;
     if (text && button.dataset.text) text.textContent = button.dataset.text;
-    if (os === "windows" && row?.getAttribute("data-os-row") === "windows") {
-      for (const hero of document.querySelectorAll<HTMLAnchorElement>("[data-os-download]")) hero.href = button.dataset.href ?? hero.href;
-    }
+    if (row === systemRow) syncDownloads();
   });
 }

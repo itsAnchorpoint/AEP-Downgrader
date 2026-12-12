@@ -1,3 +1,4 @@
+import { useShallow } from "zustand/react/shallow";
 import { Check, CircleAlert, Heart, Plus, Repeat, X } from "lucide-react";
 import { motion } from "motion/react";
 import { useTranslation } from "react-i18next";
@@ -9,8 +10,10 @@ import { JobList } from "./JobList";
 
 export function Done() {
   const { t, i18n } = useTranslation();
-  const { files, jobIds, reports, progress, supportDismissed, targets, target } = useAppStore();
-  const { reset, backToQueue, dismissSupport } = useAppStore();
+  const [files, jobIds, reports, progress, supportDismissed, targets, target] = useAppStore(
+    useShallow((s) => [s.files, s.jobIds, s.reports, s.progress, s.supportDismissed, s.targets, s.target] as const),
+  );
+  const { reset, backToQueue, dismissSupport } = useAppStore.getState();
   const jobs = files.filter((f) => jobIds.includes(f.id));
   const count = (state: string) => jobs.filter((f) => progress[f.id]?.state === state).length;
   const year = targets.find((x) => x.major === target)?.name ?? "";
@@ -19,7 +22,7 @@ export function Done() {
   const skipped = count("skipped");
   const cancelled = count("cancelled");
   // Three endings: everything converted, some failed or stopped, nothing converted. Only the first one celebrates.
-  const outcome = done === 0 ? "none" : failed > 0 || cancelled > 0 ? "partial" : "all";
+  const outcome = done === 0 ? "none" : failed > 0 || cancelled > 0 || skipped > 0 ? "partial" : "all";
 
   return (
     <div className="flex h-full flex-col gap-3">

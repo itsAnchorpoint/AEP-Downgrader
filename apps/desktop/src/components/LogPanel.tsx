@@ -100,12 +100,16 @@ function LogBody() {
   const [technical, setTechnical] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
   const stuck = useRef(true);
+  const lastJump = useRef<number | null>(null);
 
   // Stay at the newest entry while the reader is there; a "Details" jump goes to its entry instead.
   useLayoutEffect(() => {
     const box = scroller.current;
     if (!box) return;
-    const target = focusId === null ? null : box.querySelector<HTMLElement>(`[data-entry="${focusId}"]`);
+    const target = focusId !== null && lastJump.current !== focusTick
+      ? box.querySelector<HTMLElement>(`[data-entry="${focusId}"]`)
+      : null;
+    lastJump.current = focusTick;
     if (target) {
       // Not scrollIntoView: it would also scroll the clipped panel itself.
       box.scrollTop = target.offsetTop - (box.clientHeight - target.offsetHeight) / 2;
@@ -113,7 +117,7 @@ function LogBody() {
     } else if (stuck.current) {
       box.scrollTop = box.scrollHeight;
     }
-  }, [log.length, focusId, focusTick]);
+  }, [log, focusId, focusTick]);
 
   const onScroll = () => {
     const box = scroller.current;
@@ -123,7 +127,7 @@ function LogBody() {
   return (
     <>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-4 pt-2.5 pb-1">
-        <h2 className="flex items-center gap-2 text-base font-extrabold tracking-tight">
+        <h2 className="flex items-center gap-2 [@media(max-height:670px)_and_(max-width:900px)]:sr-only text-base font-extrabold tracking-tight">
           {t("log.title")}
           <span className="rounded-full px-2 py-px text-xs font-extrabold text-muted tabular-nums shadow-[inset_0_0_0_1.5px_var(--color-line)]">
             {log.length}
@@ -216,7 +220,7 @@ export function LogPanel() {
             setLogOpen(false);
             document.getElementById(LOG_TOGGLE_ID)?.focus();
           }}
-          className="mx-6 mb-3 flex h-[clamp(10.5rem,31vh,20rem)] shrink-0 flex-col overflow-hidden rounded-lg surface max-[820px]:mx-4 [@media(max-height:640px)]:absolute [@media(max-height:640px)]:inset-x-0 [@media(max-height:640px)]:bottom-0 [@media(max-height:640px)]:z-20 [@media(max-height:640px)]:h-[clamp(11rem,52vh,22rem)] [@media(max-height:640px)]:shadow-[0_0_0_2px_var(--color-line-strong),0_12px_40px_rgb(0_0_0/0.35)]"
+          className="mx-6 mb-3 flex h-[clamp(10.5rem,31vh,20rem)] shrink-0 flex-col overflow-hidden rounded-lg surface max-[820px]:mx-4 [@media(max-height:670px)]:h-[26vh]"
         >
           <LogBody />
         </motion.section>

@@ -1,3 +1,4 @@
+import { useShallow } from "zustand/react/shallow";
 import { CircleStop } from "lucide-react";
 import { animate, motion, useMotionValue, useTransform } from "motion/react";
 import { useEffect } from "react";
@@ -23,7 +24,9 @@ function Percent({ value }: { value: number }) {
 
 export function Converting() {
   const { t } = useTranslation();
-  const { files, jobIds, reports, progress, targets, target, cancelling, cancelConvert } = useAppStore();
+  const [files, jobIds, reports, progress, targets, target, cancelling, cancelConvert] = useAppStore(
+    useShallow((s) => [s.files, s.jobIds, s.reports, s.progress, s.targets, s.target, s.cancelling, s.cancelConvert] as const),
+  );
   const jobs = files.filter((f) => jobIds.includes(f.id));
   const finished = jobIds.filter((id) => ["done", "failed", "skipped", "cancelled"].includes(progress[id]?.state)).length;
   const year = targets.find((x) => x.major === target)?.name ?? "";

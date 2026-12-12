@@ -73,12 +73,14 @@ function describe(path: string): FileInfo {
   const h = hash(name);
   const kind = kindOf(name);
   const problem = problemOf(name, kind);
-  const info: FileInfo = { id: String(hash(path)), path, name, size: 40_000 + (h % 60_000_000), kind };
+  const info: FileInfo = { targets: [], id: String(hash(path)), path, name, size: 40_000 + (h % 60_000_000), kind };
   if (problem) return { ...info, problem };
   const major = MAJORS[h % MAJORS.length];
   return {
     ...info,
-    version: {
+    release: String(2000 + major),
+    targets: TARGETS.filter((t) => t.major < major).map((t) => t.major),
+    version: kind === "preset" ? undefined : {
       major,
       minor: (h >>> 8) % ((LAST_MINOR[major] ?? 6) + 1),
       patch: 0,
@@ -87,7 +89,7 @@ function describe(path: string): FileInfo {
       release: true,
       name: String(2000 + major),
     },
-    format: { major: 2, minor: major },
+    format: { major: major + 71, minor: 0 },
   };
 }
 
@@ -99,23 +101,23 @@ function preflightFor(path: string, target: number): Preflight {
     code,
     params,
   });
-  if (!info.version) return { target, blocked: true, notes: [note("block", "file-unreadable")] };
-  if (target >= info.version.major) {
-    return { target, blocked: true, notes: [note("block", "target-not-older", { year, from: info.version.name ?? "" })] };
+  const experimental = TARGETS.find((t) => t.major === target)?.status === "experimental";
+  const base = { target, experimental, changeCount: 0 };
+  if (!info.release) return { ...base, blocked: true, notes: [note("block", "file-unreadable")] };
+  if (!info.targets.includes(target)) {
+    return { ...base, blocked: true, notes: [note("block", "target-not-older", { year, from: info.release })] };
   }
 
   const notes: Note[] = [];
-  {
-    if (info.version.major >= 25 && target <= 24) {
-      notes.push(note("warn", "shadow-color-removed", { count: 2 }));
-      notes.push(note("warn", "effects-removed", { count: 2, names: ["Curl Noise", "Unmult"], year }));
-    }
-    if (target <= 23) notes.push(note("warn", "text-animator-ranges"));
-    if (hash(info.name) % 3 === 0) notes.push(note("info", "plugins-kept", { names: ["Deep Glow", "Trapcode Particular"] }));
-    if (notes.length === 0) notes.push(note("info", "no-changes", { year }));
+  const major = Number(info.release) - 2000;
+  if (major >= 26 && target < major) {
+    if (info.kind !== "preset") notes.push(note("warn", "3d-material-removed", { count: 36 }));
+    notes.push(note("change", "newer-data-removed", { count: info.kind === "preset" ? 4 : 2065 }));
   }
-  if (target <= 23) notes.push(note("warn", "experimental-target"));
-  return { target, blocked: false, notes };
+  if (major >= 24 && target <= 23 && info.kind !== "preset") {
+    notes.push(note("warn", "shadow-color-removed", { count: 2 }));
+  }
+  return { target, experimental, blocked: false, changeCount: notes.length, notes };
 }
 
 function outputPath(job: Job, options: OutputOptions): string {

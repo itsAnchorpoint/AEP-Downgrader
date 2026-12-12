@@ -31,7 +31,6 @@ const steps = [27, 26, 25, 24, 23];
 
 const pageData = {
   lang: t.lang,
-  downloads: data.downloads,
   os: t.os,
   heroDownloadFor: t.hero.downloadFor,
   targets,
@@ -76,6 +75,8 @@ const pageData = {
         bigFile: t.hero.bigFile,
         bigFileSummary: t.hero.bigFileSummary,
         reportFailed: t.hero.reportFailed,
+        checkUnavailable: t.hero.checkUnavailable,
+        checkUnavailableSummary: t.hero.checkUnavailableSummary,
       })}>
       <AppWindow
         lang={t.lang as "en" | "ru"}
@@ -189,7 +190,7 @@ const pageData = {
     <div class="table-wrap surface">
       <table class="compat">
         <thead>
-          <tr><th scope="col">{t.compat.version}</th><th scope="col">{t.compat.status}</th>{t.compat.showBasis && <th scope="col">{t.compat.basis}</th>}</tr>
+          <tr><th scope="col">{t.compat.version}</th><th scope="col">{t.compat.status}</th><th scope="col">{t.compat.basis}</th></tr>
         </thead>
         <tbody>
           {
@@ -202,7 +203,7 @@ const pageData = {
                     {x.status === "verified" ? t.versions.verified : t.versions.experimental}
                   </span>
                 </td>
-                {t.compat.showBasis && <td class="basis">{x.basis}</td>}
+                <td class="basis">{t.compat.evidence[x.major] ?? x.basis}</td>
               </tr>
             ))
           }
@@ -359,7 +360,7 @@ const pageData = {
   }
   @media (max-width: 1000px) {
     .hero-grid {
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
     }
   }
   .hero-cta {
@@ -980,6 +981,12 @@ const pageData = {
   }
   /* The narrowest phones (320 px): the OS tabs share the row, the support card gives its padding back. */
   @media (max-width: 420px) {
+    .dl-row {
+      padding-inline: 16px;
+    }
+    .segmented button {
+      padding-inline: 10px;
+    }
     .tablist {
       display: flex;
     }

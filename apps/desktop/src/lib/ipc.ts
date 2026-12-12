@@ -19,7 +19,7 @@ export interface Ipc {
   inspectPaths(paths: string[]): Promise<FileInfo[]>;
   listTargets(): Promise<TargetInfo[]>;
   preflight(path: string, target: number): Promise<Preflight>;
-  convert(jobs: Job[], options: OutputOptions): Promise<void>;
+  convert(jobs: Job[], options: OutputOptions, protectedSources: string[]): Promise<void>;
   /** Stops the running batch after the files converting now; the rest come back as "cancelled". */
   cancelConversion(): Promise<void>;
   revealInFolder(path: string): Promise<void>;

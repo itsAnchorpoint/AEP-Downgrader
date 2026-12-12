@@ -5,7 +5,7 @@
 //
 // States: empty, queue, report, converting, done, settings, update, installing, installed, whatsnew,
 // history, log, stopped. Without ?demo the app starts normally.
-import { initialState, useAppStore } from "../store";
+import { initialState, isConvertible, useAppStore } from "../store";
 import { ACCENTS, THEMES, type Accent, type Theme } from "./settings";
 
 const PATHS = ["/demo/Intro_v05.aep", "/demo/Lower_thirds.aep", "/demo/Glow_pack.ffx", "/demo/._Intro_v05.aep"];
@@ -25,7 +25,7 @@ async function queue() {
 /** Marks the first `done` convertible files as converted and the next one as running. */
 function progress(done: number) {
   const { files, reports } = useAppStore.getState();
-  const ready = files.filter((f) => !f.problem && !reports[f.id]?.blocked);
+  const ready = files.filter((f) => isConvertible(f, reports));
   useAppStore.setState({ phase: "converting", jobIds: ready.map((f) => f.id), progress: {} });
   ready.forEach((f, i) => {
     useAppStore

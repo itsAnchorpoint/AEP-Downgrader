@@ -270,3 +270,23 @@ h3 {
   --ribbon-c2: color-mix(in oklab, var(--color-accent), black 5%);
   --ribbon-ink: var(--color-accent-fg);
 }
+
+/* Keep the file list and conversion controls usable alongside the log on short displays. */
+@media (max-height: 670px) {
+  main:has(~ #activity-log) {
+    padding-block: 4px 8px;
+  }
+  main:has(~ #activity-log) .queue,
+  main:has(~ #activity-log) .queue-actions {
+    gap: 6px;
+  }
+  main:has(~ #activity-log) .queue-actions {
+    padding-top: 6px;
+  }
+  main:has(~ #activity-log) .convert-button {
+    height: 44px;
+  }
+  main:has(~ #activity-log) #target-label {
+    margin-bottom: 4px;
+  }
+}

@@ -3,7 +3,7 @@
 // The compatibility table lives in crates/aep-core/src/compat.rs. The docs copy it, so this check
 // fails (exit 1) when a copy differs from what `aep compat` prints:
 // - README.md and docs/COMPATIBILITY.md: the whole table, row for row;
-// - README.ru.md: the short "Версия | Статус" table, the same targets with the same statuses.
+// - README.ru.md: the same targets and statuses, with a nonempty explanation in Russian.
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 
@@ -42,9 +42,16 @@ const expectedRu = [
     return `| ${target.replace(/ \(\d+\.x\)$/, "")} | ${statusRu[status] ?? status} |`;
   }),
 ];
-const rowsRu = tableAt("README.ru.md", expectedRu[0]);
-if (rowsRu && rowsRu.join("\n") !== expectedRu.join("\n")) {
-  problems.push(`README.ru.md: the table differs from \`aep compat\`. Paste this:\n${expectedRu.join("\n")}`);
+const rowsRu = tableAt("README.ru.md", "| Версия | Статус | Что проверили |");
+if (rowsRu) {
+  const compared = rowsRu.map((row) => {
+    const [, target, status, basis] = row.split("|");
+    if (!basis?.trim()) problems.push(`README.ru.md: missing basis in ${row}`);
+    return `|${target}|${status}|`;
+  });
+  if (compared.join("\n") !== expectedRu.join("\n")) {
+    problems.push(`README.ru.md: expected the first two columns to match:\n${expectedRu.join("\n")}`);
+  }
 }
 
 if (problems.length) {

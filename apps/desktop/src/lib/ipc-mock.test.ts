@@ -40,7 +40,7 @@ describe("mock ipc", () => {
       location: "next-to-source",
       pattern: "{name}_AE{year}",
       onExists: "rename",
-    });
+    }, ["/a/Intro.aep"]);
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(events.map((e) => e.state)).toEqual(["queued", "running", "done"]);
     expect(events[2].outputPath).toBe("/a/Intro_AE2022.aep");
@@ -51,7 +51,7 @@ describe("mock ipc", () => {
     const events: ProgressEvent[] = [];
     await ipc.onProgress((e) => events.push(e));
     const jobs = ["/a/One.aep", "/a/Two.aep", "/a/Three.aep"].map((path, i) => ({ id: String(i), path, target: 22 }));
-    await ipc.convert(jobs, { location: "next-to-source", pattern: "{name}_AE{year}", onExists: "rename" });
+    await ipc.convert(jobs, { location: "next-to-source", pattern: "{name}_AE{year}", onExists: "rename" }, jobs.map((j) => j.path));
     await ipc.cancelConversion();
     await new Promise((r) => setTimeout(r, 20));
     const last = (id: string) => events.filter((e) => e.id === id).at(-1)?.state;
@@ -67,8 +67,26 @@ describe("mock ipc", () => {
       location: { folder: "/out" },
       pattern: "",
       onExists: "skip",
-    });
+    }, ["/a/fail.aep"]);
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(events.at(-1)).toMatchObject({ state: "failed", errorCode: "write-failed" });
   });
+});
+
+it("shows only applicable losses for the 2027 → 2024 demo", async () => {
+  const report = await createMockIpc().preflight("/demo/Intro_v05.aep", 24);
+  expect(report).toMatchObject({
+    experimental: false, changeCount: 2,
+    notes: [
+      { code: "3d-material-removed", severity: "warn", params: { count: 36 } },
+      { code: "newer-data-removed", severity: "change", params: { count: 2065 } },
+    ],
+  });
+});
+
+it("does not simulate removal of AE 26 data for a 25 → 24 conversion", async () => {
+  const ipc = createMockIpc();
+  const report = await ipc.preflight("/a/Outro.aep", 24);
+  expect(report.changeCount).toBe(0);
+  expect((await ipc.preflight("/demo/Intro_v05.aep", 26)).changeCount).toBeGreaterThan(0);
 });

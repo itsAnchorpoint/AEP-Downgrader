@@ -18,7 +18,7 @@
   <img src="assets/screenshot.png" alt="AEP Downgrader with four files in the list. The report for one of them says what changes in a copy for After Effects 2024." width="760">
 </div>
 
-AEP Downgrader makes a copy of an After Effects project (`.aep`), template (`.aet`) or animation preset (`.ffx`) that an older After Effects can open. It makes the same changes After Effects makes in **File > Save As > Save a Copy As** for an older version, so you don't need the newer After Effects installed.
+AEP Downgrader creates a copy of an After Effects project (`.aep`), template (`.aet`) or animation preset (`.ffx`) for an older version of After Effects. The conversion rules are based on comparisons with files saved by After Effects itself using **Save a Copy As**. You don’t need the newer version installed.
 
 ## Your projects stay on your computer
 
@@ -65,11 +65,11 @@ The app isn't code-signed yet, so Windows and macOS warn you the first time you 
 
 1. Drop files or a whole folder onto the window, or click to choose files (Ctrl+O, ⌘O on a Mac).
 2. Each file shows which After Effects version saved it.
-3. Under **Convert to**, pick the version you need. Only versions older than the file are offered, and each one is marked **Verified** or **Experimental** (see [Compatibility](#compatibility)).
-4. Each file says in a word what will happen: **Nothing lost**, **Changes: 2**, or **Can't convert**. **Show report** lists the changes before anything is written.
-5. Click **Convert** (Ctrl+Enter, ⌘↩ on a Mac). Copies are saved next to the originals, named like `project_AE2024.aep`. Originals are never changed.
+3. Under **Convert to**, pick the version you need. A version is available if at least one file in the queue can be downgraded to it. Each target is marked **Verified** or **Experimental** (see [Compatibility](#compatibility)).
+4. Each row summarizes the check with **No loss detected**, a change count or a reason the file cannot be converted. **Show report** lists the changes before anything is written.
+5. Click **Convert** (Ctrl+Enter, ⌘↩ on a Mac). Copies are saved next to the originals, named like `project_AE2024.aep`. All source files in the queue are protected.
 
-In Settings you can choose another folder for copies, change the file name pattern, and decide what happens when a file with that name already exists.
+In Settings you can choose another folder for copies, change the file name pattern, and decide what happens when a file with that name already exists. **Overwrite** can replace any file outside the queue. If two jobs would save to the same path, **Add a number** keeps both copies, **Skip** skips the later job and **Overwrite** reports a conflict for the later job.
 
 ## Compatibility
 

@@ -6,7 +6,8 @@
 //    version, the versions it converts to, and the real report for the chosen one. Nothing is uploaded;
 //    the copy itself is made by the app.
 import strings from "../generated/app-strings.json";
-import { inspectFile, reportFile, type Inspection, type Report } from "./inspect";
+import { currentDownload } from "./home";
+import { CoreUnavailable, inspectFile, reportFile, type Inspection, type Report } from "./inspect";
 
 interface SiteText {
   neverLeft: string;
@@ -14,9 +15,11 @@ interface SiteText {
   bigFile: string;
   bigFileSummary: string;
   reportFailed: string;
+  checkUnavailable: string;
+  checkUnavailableSummary: string;
 }
 
-// The report converts the whole file in this tab's memory. Above this size the page checks only the
+// The report analyzes the whole file in this tab's memory. Above this size the page checks only the
 // version, so a big but healthy project never looks broken here.
 const REPORT_LIMIT = 300 * 1024 * 1024;
 
@@ -116,6 +119,7 @@ function init(stage: HTMLElement) {
   };
 
   // 2. The demo.
+  // A new file, target or replay invalidates all pending reads and animations, even for the same file.
   let run = 0;
   const sleep = (ms: number, id: number) =>
     new Promise<void>((resolve, reject) => setTimeout(() => (id === run ? resolve() : reject(new Error("stopped"))), ms));
@@ -168,6 +172,7 @@ function init(stage: HTMLElement) {
       await sleep(1900, id);
       // Convert
       await move(pointer, [470, 522], [770, 596], 800);
+      if (id !== run) return;
       lightStep(3);
       const convert = $("[data-aw-convert]");
       convert.classList.add("press");
@@ -203,7 +208,7 @@ function init(stage: HTMLElement) {
   }
 
   // 3. The visitor's own file.
-  let current: { file: File; found: Inspection } | null = null;
+  let current: File | null = null;
   const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
   const icons = {
     alert: '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
@@ -221,59 +226,59 @@ function init(stage: HTMLElement) {
   const svg = (name: keyof typeof icons, size: number) =>
     `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[name]}</svg>`;
 
-  const describe = (file: File, found: Inspection) => {
-    const ext = (file.name.match(/\.[^.]+$/)?.[0] ?? "?").toLowerCase();
+  const describe = (file: File, found: Inspection | null) => {
+    const ext = (file.name.match(/\.[^.]{1,4}$/)?.[0] ?? "?").toLowerCase();
     const size = `${(file.size / 1048576).toFixed(1)} MB`;
     let meta: string;
-    if (found.problem) meta = esc(say(`problem.${found.problem}`));
-    else if (found.version) {
+    if (found?.problem) meta = esc(say(`problem.${found.problem}`));
+    else if (found?.version) {
       const v = found.version;
-      const name = esc(say("file.version", { name: v.name ?? String(v.major) }));
+      const name = esc(found.release ? say("file.version", { name: found.release }) : say("file.versionPlain"));
       const number = `${v.major}.${v.minor}${v.patch ? `.${v.patch}` : ""}${v.release ? "" : ` ${esc(say("file.beta"))}`}`;
       meta = `${name} <em>/</em> <code>${number}</code> <em>/</em> <code class="dim">${size}</code>`;
-    } else if (found.format) {
-      meta = `${esc(say("file.format", { major: found.format.major, minor: found.format.minor }))} <em>/</em> <code class="dim">${size}</code>`;
+    } else if (found?.format) {
+      const name = found.release ? say("file.version", { name: found.release }) : say("file.format", { major: found.format.major, minor: found.format.minor });
+      meta = `${esc(name)} <em>/</em> <code class="dim">${size}</code>`;
     } else meta = "";
     return `<span class="aw-ext">${esc(ext)}</span><div class="aw-file"><b>${esc(file.name)}</b><span>${meta}</span></div><span class="aw-summary" data-aw-summary>${esc(say("queue.summary.checking"))}</span>`;
   };
 
-  const renderReport = (report: Report, major: number) => {
-    const target = tiles.find((t) => Number(t.dataset.awTile) === major);
-    const verified = target?.querySelector("small")?.classList.contains("ok");
-    const year = target?.querySelector("b")?.textContent ?? String(2000 + major);
-    const counted = report.notes.filter((n) => n.code !== "experimental-target");
+  const renderReport = (report: Report) => {
+    const target = tiles.find((t) => Number(t.dataset.awTile) === report.target);
+    const year = target?.querySelector("b")?.textContent ?? String(2000 + report.target);
     const summary = $("[data-aw-summary]");
     if (report.blocked) {
       summary.className = "aw-summary bad";
       summary.innerHTML = `${svg("ban", 17)}${esc(say("state.blocked"))}`;
-    } else if (counted.length === 0) {
+    } else if (report.changeCount === 0) {
       summary.className = "aw-summary ok";
       summary.innerHTML = `${svg("check", 17)}${esc(say("queue.summary.clean"))}`;
     } else {
       summary.className = "aw-summary warn";
-      summary.innerHTML = `${svg("alert", 17)}${esc(say("queue.summary.changes", { count: counted.length }))}`;
+      summary.innerHTML = `${svg("alert", 17)}${esc(say("queue.summary.changes", { count: report.changeCount }))}`;
     }
-    const notes = report.notes.length
+    const notes: Report["notes"] = report.notes.length
       ? report.notes
-      : [{ severity: "ok", code: "no-changes", params: { year } } as Report["notes"][number]];
+      : [{ severity: "info", code: "no-changes", params: { year } }];
     const items = notes
       .map((n) => {
-        const params: Record<string, string | number> = { year, ...n.params } as Record<string, string | number>;
-        if (Array.isArray(n.params.names)) params.names = (n.params.names as string[]).join(", ");
+        const { names, ...rest } = n.params;
+        const params = { year, ...rest, names: names?.join(", ") ?? "" };
         const hint = pick(`note.${n.code}-hint`);
         // The app's icons: a puzzle for effects and plugins, a minus for what is removed.
         const effects = n.code === "effects-removed" || n.code === "plugins-kept";
+        const cls = n.code === "no-changes" ? "ok" : n.severity;
         const icon =
-          n.severity === "block" ? svg("ban", 18)
+          cls === "block" ? svg("ban", 18)
           : effects ? svg("puzzle", 18)
-          : n.severity === "warn" ? svg("alert", 18)
-          : n.severity === "ok" ? svg("check", 18)
+          : cls === "ok" ? svg("check", 18)
+          : cls === "info" ? svg("info", 18)
+          : cls === "warn" && !n.code.endsWith("-removed") ? svg("alert", 18)
           : svg("minus", 18);
-        const cls = n.code === "plugins-kept" ? "plain" : n.severity;
         return `<li class="${cls}">${icon}<span><b>${esc(say(`note.${n.code}`, params))}</b>${hint ? `<small>${esc(hint)}</small>` : ""}</span></li>`;
       })
       .join("");
-    const badge = verified
+    const badge = !report.experimental
       ? `<span class="aw-badge ok">${svg("check", 14)}${esc(say("target.verified"))}</span>`
       : `<span class="aw-badge exp">${svg("flask", 14)}${esc(say("target.experimental"))}</span>`;
     const box = $("[data-aw-report]");
@@ -284,7 +289,7 @@ function init(stage: HTMLElement) {
   // The summary, then the report as plain sentences, for the live region.
   const announce = (box: HTMLElement | null) => {
     if (!live || !current) return;
-    const parts = [current.file.name, $("[data-aw-summary]").textContent ?? ""];
+    const parts = [current.name, $("[data-aw-summary]").textContent ?? ""];
     if (box) for (const el of box.querySelectorAll(".aw-report-for > span, li b, li small, .aw-badge")) parts.push(el.textContent ?? "");
     live.textContent = parts
       .map((p) => p.trim().replace(/[.:]$/, ""))
@@ -295,56 +300,75 @@ function init(stage: HTMLElement) {
 
   const pickTarget = async (major: number) => {
     if (!current) return;
+    const id = ++run;
     choose(major);
     const box = $("[data-aw-report]");
-    box.style.opacity = "0.4";
+    box.textContent = "";
+    if (live) live.textContent = "";
     const summary = $("[data-aw-summary]");
     summary.className = "aw-summary";
     summary.textContent = say("queue.summary.checking");
-    const file = current.file;
+    const file = current;
     if (file.size > REPORT_LIMIT) return noReport(major, site.bigFile, site.bigFileSummary);
     try {
-      const report = await reportFile(file, major);
-      if (current?.file === file) renderReport(report, major);
-    } catch {
-      if (current?.file === file) noReport(major, site.reportFailed, site.bigFileSummary);
+      const report = await reportFile(file, major, () => id === run);
+      if (id === run && report) renderReport(report);
+    } catch (error) {
+      if (id !== run) return;
+      if (error instanceof CoreUnavailable) return noReport(major, site.checkUnavailable, site.checkUnavailableSummary);
+      noReport(major, site.reportFailed, site.bigFileSummary);
     }
   };
 
   async function own(file: File | undefined) {
     if (!file) return;
-    run++; // stops the demo
+    const id = ++run;
+    current = file;
+    delete win.dataset.pulse;
     replay.hidden = false;
     setMode("own");
     progress?.getAnimations().forEach((a) => a.cancel());
     for (const el of [pointer, drag]) el.getAnimations().forEach((a) => a.cancel());
     lightStep(2);
-    let found: Inspection;
-    try {
-      found = await inspectFile(file);
-    } catch {
-      found = { kind: "unknown", problem: "unreadable", version: null, format: null, release: null, targets: [] };
-    }
-    current = { file, found };
-    $("[data-aw-row]").innerHTML = describe(file, found);
+    if (live) live.textContent = "";
+    tiles.forEach((t) => t.classList.add("off"));
+    tileRow.classList.remove("pickable");
+    choose(null);
+    $("[data-aw-report]").textContent = "";
+    $("[data-aw-row]").innerHTML = describe(file, null);
     $("[data-aw-save]").innerHTML = `${svg("lock", 16)}${esc(site.neverLeft)}`;
     const convert = $("[data-aw-convert]");
     const link = document.createElement("a");
     link.className = "aw-convert";
     link.dataset.awConvert = "";
-    link.href = document.querySelector<HTMLAnchorElement>("[data-os-download]")?.href ?? "#download";
+    link.dataset.osDownload = "";
+    link.href = currentDownload();
     link.innerHTML = `${svg("download", 22)}${esc(site.downloadToConvert)}`;
     convert.replaceWith(link);
+    setState("list");
+    let found: Inspection;
+    try {
+      found = await inspectFile(file);
+    } catch (error) {
+      if (id !== run) return;
+      if (error instanceof CoreUnavailable) return noReport(null, site.checkUnavailable, site.checkUnavailableSummary);
+      found = { kind: "unknown", problem: "unreadable", version: null, format: null, release: null, targets: [] };
+    }
+    if (id !== run) return;
+    $("[data-aw-row]").innerHTML = describe(file, found);
     const majors = new Set(found.targets.map((t) => t.major));
     tiles.forEach((t) => t.classList.toggle("off", !majors.has(Number(t.dataset.awTile))));
     tileRow.classList.toggle("pickable", majors.size > 0);
-    setState("list");
     const box = $("[data-aw-report]");
     if (found.problem || majors.size === 0) {
       choose(null);
       const summary = $("[data-aw-summary]");
-      summary.className = found.problem ? "aw-summary bad" : "aw-summary";
-      summary.innerHTML = found.problem ? `${svg("ban", 17)}${esc(say("state.blocked"))}` : esc(say("state.nothingToDo"));
+      const ignored = found.problem === "sidecar" || found.problem === "not-ae-file";
+      const blocked = found.problem && !ignored;
+      summary.className = blocked ? "aw-summary bad" : "aw-summary";
+      summary.innerHTML = blocked
+        ? `${svg("ban", 17)}${esc(say("state.blocked"))}`
+        : esc(say(ignored ? "state.ignored" : "state.nothingToDo"));
       box.innerHTML = "";
       box.style.opacity = "0";
       announce(null);
@@ -355,7 +379,7 @@ function init(stage: HTMLElement) {
   }
 
   // A report the page could not make: said plainly, never as "can't convert".
-  const noReport = (major: number, text: string, summaryText: string) => {
+  const noReport = (major: number | null, text: string, summaryText: string) => {
     choose(major);
     const summary = $("[data-aw-summary]");
     summary.className = "aw-summary";
@@ -386,7 +410,11 @@ function init(stage: HTMLElement) {
       if (!tile.classList.contains("off")) pickTarget(Number(tile.dataset.awTile));
     }
   });
-  input.addEventListener("change", () => own(input.files?.[0]));
+  input.addEventListener("change", () => {
+    const file = input.files?.[0];
+    input.value = ""; // Choosing the same file again must retry a failed check.
+    own(file);
+  });
   // The whole window takes a file: click it (or press Enter on it) to choose one, any time but on
   // your own file's controls.
   frame.addEventListener("click", (e) => {
@@ -432,7 +460,7 @@ function init(stage: HTMLElement) {
   const io = new IntersectionObserver((entries) => {
     if (entries.some((e) => e.isIntersecting)) {
       io.disconnect();
-      demo();
+      if (run === 0) demo();
     }
   });
   io.observe(frame);

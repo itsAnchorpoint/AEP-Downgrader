@@ -10,7 +10,7 @@ import { Settings } from "./components/Settings";
 import { UpdateBanner } from "./components/UpdateBanner";
 import { WhatsNew } from "./components/WhatsNew";
 import { ipc } from "./lib/ipc";
-import { isConvertible, useAppStore } from "./store";
+import { canConvert, useAppStore } from "./store";
 
 /** Keeps <html data-theme> in sync with the setting and, for "system", with the OS. */
 function useTheme() {
@@ -68,15 +68,17 @@ function useShortcuts() {
     const onKey = (e: KeyboardEvent) => {
       const typing = e.target instanceof HTMLElement && e.target.closest("input, textarea, [contenteditable]");
       const mod = e.ctrlKey || e.metaKey;
-      const { view, phase, files, reports, browse, convert, setView, whatsNewOpen } = useAppStore.getState();
-      if (e.key === "Escape" && view === "settings" && !whatsNewOpen) {
+      const state = useAppStore.getState();
+      if (state.whatsNewOpen || e.defaultPrevented) return;
+      const { view, phase, browse, convert, setView } = state;
+      if (e.key === "Escape" && view === "settings") {
         e.preventDefault();
         setView("main");
       } else if (!typing && mod && e.key.toLowerCase() === "o" && phase === "queue") {
         e.preventDefault();
         void browse();
       } else if (!typing && mod && e.key === "Enter" && phase === "queue" && view === "main") {
-        if (files.some((f) => isConvertible(f, reports))) {
+        if (canConvert(state)) {
           e.preventDefault();
           void convert();
         }

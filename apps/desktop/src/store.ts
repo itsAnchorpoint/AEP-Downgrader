@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import i18n from "./i18n";
 import { appendEntry, entryFor, type LogEntry, type LogLevel, type LogParams } from "./lib/activity-log";
-import { aeMajorForFormat, formatBytes, versionNumber } from "./lib/format";
+import { formatBytes, versionNumber } from "./lib/format";
 import { ipc } from "./lib/ipc";
 import { compareVersions, hasChangesSince } from "./lib/changelog";
 import type { AppInfo, FileInfo, InstallKind, OutputOptions, Preflight, ProgressEvent, TargetInfo } from "./lib/ipc-types";
@@ -37,14 +37,21 @@ export type WhatsNewView = "update" | "history";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+export type Check =
+  | { status: "pending"; target: number }
+  | { status: "failed"; target: number }
+  | (Preflight & { status: "ready" | "blocked" });
+
 interface AppState {
   settings: Settings;
   view: "main" | "settings";
   phase: Phase;
   files: FileInfo[];
+  inspections: number;
   targets: TargetInfo[];
   target: number | null;
-  reports: Record<string, Preflight>;
+  targetChosen: boolean;
+  reports: Record<string, Check>;
   expandedId: string | null;
   jobIds: string[];
   progress: Record<string, ProgressEvent>;
@@ -107,9 +114,11 @@ const initialState = {
   view: "main" as const,
   phase: "queue" as Phase,
   files: [] as FileInfo[],
+  inspections: 0,
   targets: [] as TargetInfo[],
   target: null as number | null,
-  reports: {} as Record<string, Preflight>,
+  targetChosen: false,
+  reports: {} as Record<string, Check>,
   expandedId: null as string | null,
   jobIds: [] as string[],
   progress: {} as Record<string, ProgressEvent>,
@@ -142,21 +151,43 @@ let initialized = false;
 let nextLogId = 1;
 const TERMINAL = new Set<ProgressEvent["state"]>(["done", "failed", "skipped", "cancelled"]);
 
-/** A file can be converted when it has no problem and its report does not block it. */
-export function isConvertible(file: FileInfo, reports: Record<string, Preflight>): boolean {
-  return !file.problem && !reports[file.id]?.blocked;
+export function isConvertible(file: FileInfo, reports: Record<string, Check>): boolean {
+  return !file.problem && reports[file.id]?.status === "ready";
 }
 
-/** The newest verified target that is older than the newest file; else the first target. */
+export function updateBusy({ update }: AppState): boolean {
+  return ["downloading", "installing", "installed"].includes(update.status);
+}
+
+/** One gate for the button, keyboard shortcut and store action. Blocked rows are excluded jobs. */
+export function canConvert(state: AppState): boolean {
+  const { phase, view, whatsNewOpen, files, inspections, reports, target } = state;
+  if (phase !== "queue" || view !== "main" || whatsNewOpen || target === null || inspections || updateBusy(state)) {
+    return false;
+  }
+  return files.some((f) => isConvertible(f, reports)) && files.every((f) => {
+    const check = reports[f.id];
+    return f.problem || (check?.target === target && (check.status === "ready" || check.status === "blocked"));
+  });
+}
+
+export function availableTargets(targets: TargetInfo[], files: FileInfo[]): TargetInfo[] {
+  return targets.filter((t) => files.some((f) => !f.problem && f.targets.includes(t.major)));
+}
+
+/** The core returns targets newest first. */
 export function pickTarget(targets: TargetInfo[], files: FileInfo[]): number | null {
-  const newest = Math.max(0, ...files.map((f) => f.version?.major ?? aeMajorForFormat(f.format?.major) ?? 0));
-  const best = targets.find((t) => t.status === "verified" && t.major < newest);
-  return (best ?? targets[0])?.major ?? null;
+  const available = availableTargets(targets, files);
+  return (available.find((t) => t.status === "verified") ?? available[0])?.major ?? null;
+}
+
+function normalizeSettings(settings: Settings): Settings {
+  return settings.location === "folder" && !settings.folder ? { ...settings, location: "next-to-source" } : settings;
 }
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error)).slice(0, 300);
 const NOTHING_TO_DO = ["not-a-downgrade", "target-not-older"];
-const nothingToDo = (report?: Preflight) => report?.notes.some((n) => NOTHING_TO_DO.includes(n.code)) ?? false;
+const nothingToDo = (report: Preflight) => report.notes.some((n) => NOTHING_TO_DO.includes(n.code));
 /** Problems that are the file's own damage rather than "not what this app converts". */
 const BROKEN: FileInfo["problem"][] = ["truncated", "damaged", "too-new", "unreadable"];
 
@@ -189,34 +220,74 @@ export function outputOptions(settings: Settings): OutputOptions {
 }
 
 export const useAppStore = create<AppState>((set, get) => {
-  /** Fetches reports for the given files, ignoring the result if the target changed meanwhile. */
-  async function loadReports(files: FileInfo[], target: number) {
-    const checked = await Promise.all(
-      files
-        .filter((f) => !f.problem)
-        .map(async (f) => {
-          try {
-            return { file: f, report: await ipc.preflight(f.path, target) };
-          } catch (error) {
-            return { file: f, error: errorText(error) };
-          }
-        }),
-    );
-    if (get().target !== target) return;
-    const year = yearOf(target);
-    for (const { file, report, error } of checked) {
-      const params = { file: file.path, year };
-      if (!report) record("error", "reportFailed", params, error, file.id);
-      else if (nothingToDo(report)) record("info", "reportNothingToDo", params, notesDetail(report), file.id);
+  let queueGeneration = 0;
+  let activeChecks = 0;
+  const waiting: (() => void)[] = [];
+
+  // The limit spans overlapping additions and target changes, including obsolete in-flight IPC.
+  async function checkFile(file: FileInfo, request: Check) {
+    if (activeChecks < 4) activeChecks++;
+    else await new Promise<void>((resume) => waiting.push(resume));
+    const { target } = request;
+    // Each pending object identifies one generation, even for A → B → A or remove/re-add.
+    const current = () => get().reports[file.id] === request;
+    try {
+      if (!current()) return;
+      const params = { file: file.path, year: yearOf(target) };
+      let report: Preflight;
+      try {
+        report = await ipc.preflight(file.path, target);
+        if (report.target !== target) throw new Error("Unexpected preflight target");
+      } catch (error) {
+        if (!current()) return;
+        set((s) => ({ reports: { ...s.reports, [file.id]: { target, status: "failed" } } }));
+        record("error", "reportFailed", params, errorText(error), file.id);
+        return;
+      }
+      if (!current()) return;
+      const check: Check = { ...report, status: report.blocked ? "blocked" : "ready" };
+      set((s) => ({ reports: { ...s.reports, [file.id]: check } }));
+      if (nothingToDo(report)) record("info", "reportNothingToDo", params, notesDetail(report), file.id);
       else if (report.blocked) record("warning", "reportBlocked", params, notesDetail(report), file.id);
       else if (report.notes.length === 0) record("info", "reportClean", params, notesDetail(report), file.id);
       else {
         const level = report.notes.some((n) => n.severity === "warn") ? "warning" : "info";
         record(level, "reportNotes", { ...params, count: report.notes.length }, notesDetail(report), file.id);
       }
+    } finally {
+      const next = waiting.shift();
+      if (next) next();
+      else activeChecks--;
     }
-    const reports = Object.fromEntries(checked.flatMap((c) => (c.report ? [[c.file.id, c.report] as const] : [])));
-    set((s) => ({ reports: { ...s.reports, ...reports } }));
+  }
+
+  /** Publish the queue and pending checks together. Keep unaffected reports on additions/removals. */
+  async function syncQueue(files: FileInfo[], selected?: number) {
+    const before = get();
+    const choice = selected ?? (before.targetChosen ? before.target : null);
+    const targetChosen = choice !== null && files.some((f) => !f.problem && f.targets.includes(choice));
+    const target = targetChosen ? choice : pickTarget(before.targets, files);
+    const reports: Record<string, Check> = {};
+    const pending: FileInfo[] = [];
+    if (target !== null) {
+      for (const file of files) {
+        if (file.problem) continue;
+        const previous = before.reports[file.id];
+        if (previous?.target === target && !(selected !== undefined && previous.status === "failed")) {
+          reports[file.id] = previous;
+        } else {
+          reports[file.id] = { target, status: "pending" };
+          pending.push(file);
+        }
+      }
+    }
+    const expandedId = files.some((f) => f.id === before.expandedId) ? before.expandedId : null;
+    set({ files, target, targetChosen, reports, expandedId });
+    if (target !== null && (selected !== undefined || target !== before.target)) {
+      const source = selected === undefined ? "auto" : "user";
+      record("info", "targetChosen", { year: yearOf(target) }, `target=${target} source=${source}`);
+    }
+    await Promise.all(pending.map((file) => checkFile(file, reports[file.id])));
   }
 
   /** Adds one entry to the activity log. `coalesce` replaces a directly preceding entry of the same key. */
@@ -245,11 +316,12 @@ export const useAppStore = create<AppState>((set, get) => {
       const appInfo = await ipc.appInfo();
       setSettingsFile(appInfo.settingsFile);
       const saved = await loadSettings();
-      const settings = { ...defaultSettings(), ...saved };
+      const settings = normalizeSettings({ ...defaultSettings(), ...saved });
       await i18n.changeLanguage(settings.language);
       set({ settings, appInfo });
       await ipc.onProgress((event) => get().handleProgress(event));
       set({ targets: await ipc.listTargets() });
+      if (get().files.length) void syncQueue(get().files);
 
       // First launch after an update: show what changed since the version that ran before.
       const memory = await loadMemory();
@@ -269,52 +341,61 @@ export const useAppStore = create<AppState>((set, get) => {
 
     async addPaths(paths) {
       if (get().phase !== "queue" || paths.length === 0) return;
-      const known = new Set(get().files.map((f) => f.path));
-      let fresh: FileInfo[];
+      const generation = queueGeneration;
+      // A folder still being expanded could contain the destination of an already-ready job.
+      set((s) => ({ inspections: s.inspections + 1 }));
       try {
-        fresh = (await ipc.inspectPaths(paths)).filter((f) => !known.has(f.path));
-      } catch (error) {
-        record("error", "inspectFailed", { count: paths.length }, errorText(error));
-        return;
-      }
-      if (fresh.length === 0) return;
-      for (const f of fresh) {
-        if (f.problem) {
-          const level = BROKEN.includes(f.problem) ? "error" : "warning";
-          record(level, "fileRejected", { file: f.path, problem: f.problem }, fileDetail(f), f.id);
-        } else {
-          record("info", "fileAdded", { file: f.path }, fileDetail(f), f.id);
+        let inspected: FileInfo[];
+        try {
+          inspected = await ipc.inspectPaths(paths);
+        } catch (error) {
+          if (generation === queueGeneration) record("error", "inspectFailed", { count: paths.length }, errorText(error));
+          return;
         }
+        if (generation !== queueGeneration || get().phase !== "queue") return;
+        const known = new Set(get().files.map((f) => f.path));
+        const fresh = inspected.filter((file) => {
+          if (known.has(file.path)) return false;
+          known.add(file.path);
+          return true;
+        });
+        if (fresh.length === 0) return;
+        for (const f of fresh) {
+          if (f.problem) {
+            const level = BROKEN.includes(f.problem) ? "error" : "warning";
+            record(level, "fileRejected", { file: f.path, problem: f.problem }, fileDetail(f), f.id);
+          } else {
+            record("info", "fileAdded", { file: f.path }, fileDetail(f), f.id);
+          }
+        }
+        set({ view: "main" });
+        return syncQueue([...get().files, ...fresh]);
+      } finally {
+        if (generation === queueGeneration) set((s) => ({ inspections: s.inspections - 1 }));
       }
-      const files = [...get().files, ...fresh];
-      const chosen = get().target;
-      const target = chosen ?? pickTarget(get().targets, files);
-      if (chosen === null && target !== null) {
-        record("info", "targetChosen", { year: yearOf(target) }, `target=${target} source=auto`);
-      }
-      set({ files, target, view: "main" });
-      if (target !== null) await loadReports(fresh, target);
     },
 
     async browse() {
-      await get().addPaths(await ipc.pickFiles());
+      const generation = queueGeneration;
+      const paths = await ipc.pickFiles();
+      if (generation === queueGeneration) await get().addPaths(paths);
     },
 
     removeFile(id) {
-      set((s) => ({
-        files: s.files.filter((f) => f.id !== id),
-        expandedId: s.expandedId === id ? null : s.expandedId,
-      }));
+      if (get().phase !== "queue") return;
+      void syncQueue(get().files.filter((f) => f.id !== id));
     },
 
     clearFiles() {
-      set({ files: [], reports: {}, expandedId: null });
+      if (get().phase !== "queue") return;
+      queueGeneration++;
+      set({ files: [], inspections: 0, target: null, targetChosen: false, reports: {}, expandedId: null });
     },
 
     async setTarget(target) {
-      record("info", "targetChosen", { year: yearOf(target) }, `target=${target} source=user`);
-      set({ target, reports: {} });
-      await loadReports(get().files, target);
+      const { phase, files, targets } = get();
+      if (phase !== "queue" || !availableTargets(targets, files).some((t) => t.major === target)) return;
+      await syncQueue(files, target);
     },
 
     toggleExpanded(id) {
@@ -324,11 +405,13 @@ export const useAppStore = create<AppState>((set, get) => {
     async convert() {
       const { files, reports, target, settings } = get();
       const ready = files.filter((f) => isConvertible(f, reports));
-      if (ready.length === 0 || target === null) return;
+      if (target === null || !canConvert(get())) return;
+      queueGeneration++;
       for (const f of files.filter((x) => !ready.includes(x))) {
-        if (!f.problem && nothingToDo(reports[f.id])) record("info", "jobNothingToDo", { file: f.path }, undefined, f.id);
+        const report = reports[f.id];
+        if (!f.problem && report?.status === "blocked" && nothingToDo(report)) record("info", "jobNothingToDo", { file: f.path }, undefined, f.id);
         else {
-          const why = f.problem ? `problem=${f.problem}` : reports[f.id] ? notesDetail(reports[f.id]) : "no report";
+          const why = f.problem ? `problem=${f.problem}` : report?.status === "blocked" ? notesDetail(report) : "no report";
           record("warning", "jobNotConverted", { file: f.path }, why, f.id);
         }
       }
@@ -351,6 +434,7 @@ export const useAppStore = create<AppState>((set, get) => {
         await ipc.convert(
           ready.map((f) => ({ id: f.id, path: f.path, target })),
           outputOptions(settings),
+          files.map((file) => file.path),
         );
       } catch (error) {
         // The backend refused the whole batch: show every file as failed.
@@ -391,9 +475,11 @@ export const useAppStore = create<AppState>((set, get) => {
     },
 
     reset() {
+      if (get().phase === "converting") return;
+      queueGeneration++;
       const { phase, files, target, reports, expandedId, jobIds, progress } = initialState;
       // Only the batch starts over. The activity log, settings and update state belong to the session.
-      set({ phase, files, target, reports, expandedId, jobIds, progress, view: "main", dragging: false });
+      set({ phase, files, inspections: 0, target, targetChosen: false, reports, expandedId, jobIds, progress, view: "main", dragging: false });
     },
 
     async cancelConvert() {
@@ -404,6 +490,7 @@ export const useAppStore = create<AppState>((set, get) => {
     },
 
     backToQueue() {
+      if (get().phase !== "done") return;
       const { jobIds, progress, expandedId } = initialState;
       set({ phase: "queue", jobIds, progress, expandedId, view: "main" });
     },
@@ -412,12 +499,12 @@ export const useAppStore = create<AppState>((set, get) => {
 
     updateSettings(patch) {
       const before = get().settings;
-      const settings = { ...before, ...patch };
+      const settings = normalizeSettings({ ...before, ...patch });
       set({ settings });
       if (patch.folder !== undefined && patch.folder !== before.folder && patch.folder) {
         record("info", "settingFolder", { folder: patch.folder });
-      } else if (patch.location && patch.location !== before.location) {
-        record("info", "settingLocation", { mode: patch.location });
+      } else if (settings.location !== before.location) {
+        record("info", "settingLocation", { mode: settings.location });
       }
       if (patch.pattern !== undefined && patch.pattern !== before.pattern) {
         // Typing changes it on every key: keep one entry.
@@ -444,7 +531,7 @@ export const useAppStore = create<AppState>((set, get) => {
     },
 
     async checkUpdate(manual = false) {
-      const busy = ["downloading", "installing", "installed"].includes(get().update.status);
+      const busy = updateBusy(get());
       if (busy || get().updateChecking) return;
       set({ updateChecking: true, ...(manual ? { updateCheckResult: null } : {}) });
       try {
@@ -464,6 +551,7 @@ export const useAppStore = create<AppState>((set, get) => {
           });
           record("info", "updateAvailable", { version: found.version }, `install=${found.installKind}`);
         } else {
+          set({ update: initialState.update });
           record("info", "updateUpToDate");
         }
         if (manual) set({ updateCheckResult: found ? "found" : "up-to-date" });
@@ -476,6 +564,7 @@ export const useAppStore = create<AppState>((set, get) => {
     },
 
     async installUpdate() {
+      if (get().phase === "converting" || get().updateChecking) return;
       const { status, version, installKind } = get().update;
       // Installs the app cannot update itself, and failed installs, get the release page.
       if (installKind === "manual" || status === "failed") {
@@ -483,10 +572,13 @@ export const useAppStore = create<AppState>((set, get) => {
         return;
       }
       if (status !== "available") return;
-      set((s) => ({ update: { ...s.update, status: "downloading", progress: null } }));
+      set((s) => ({ update: { ...s.update, status: "downloading", progress: null, bannerDismissed: false } }));
       let total: number | null = null;
+      let listening = true;
       try {
         await ipc.installUpdate((event) => {
+          // Channel callbacks can arrive after this attempt has already settled.
+          if (!listening) return;
           if (event.event === "started") total = event.data.total;
           else if (event.event === "progress" && total) {
             const progress = Math.min(1, event.data.received / total);
@@ -500,14 +592,18 @@ export const useAppStore = create<AppState>((set, get) => {
       } catch (error) {
         set((s) => ({ update: { ...s.update, status: "failed", bannerDismissed: false } }));
         record("error", "updateInstallFailed", { version }, errorText(error));
+      } finally {
+        listening = false;
       }
     },
 
     async restartApp() {
-      await ipc.restartApp();
+      if (get().phase !== "converting" && get().update.status === "installed") await ipc.restartApp();
     },
 
-    dismissUpdateBanner: () => set((s) => ({ update: { ...s.update, bannerDismissed: true } })),
+    dismissUpdateBanner() {
+      if (!updateBusy(get())) set((s) => ({ update: { ...s.update, bannerDismissed: true } }));
+    },
 
     setLogOpen: (open) => set({ logOpen: open, ...(open ? {} : { logFocusId: null }) }),
     showLogFor(ref) {

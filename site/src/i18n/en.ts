@@ -7,7 +7,7 @@ export const en = glue({
   meta: {
     title: "AEP Downgrader: open newer After Effects projects in older versions",
     description:
-      "Free, open-source app for Windows, macOS and Linux. It makes a copy of an After Effects project, template or preset that an older After Effects can open. Files never leave your computer.",
+      "Free, open-source app for Windows, macOS and Linux. Make a copy of a project, template or preset for an older version of After Effects. Files never leave your computer.",
     imageAlt:
       "AEP Downgrader: “New projects. Older After Effects.” next to the app window with a project ready to convert to After Effects 2024.",
   },
@@ -26,7 +26,7 @@ export const en = glue({
     titleBefore: "New projects.",
     plate: "Older",
     titleAfter: "After Effects.",
-    lead: "AEP Downgrader makes a copy of an After Effects project, template or preset that an older After Effects can open. It makes the same changes After Effects makes in Save a Copy As, right on your computer.",
+    lead: "AEP Downgrader makes a copy of your project, template or preset for an older version of After Effects. Its conversion rules come from comparing files saved by After Effects itself.",
     downloadFor: "Download for {os}",
     download: "Download",
     otherSystems: "Other systems",
@@ -41,18 +41,20 @@ export const en = glue({
     demo: "Demo",
     demoHint: "A 2027 project converts to 2024. Drop your own file any time.",
     yourFile: "Your file",
-    yourFileHint: "Checked in your browser, nothing uploaded. Pick another version, or drop another file.",
+    yourFileHint: "The check runs in your browser. Nothing is uploaded. Pick another version or drop another file.",
     neverLeft: "Your file never left this page",
     bigFile: "This project is large, so the page checked only its version. The app shows the full report.",
     bigFileSummary: "Report in the app",
-    reportFailed: "The page couldn’t build a report for this file. The app will.",
+    reportFailed: "The browser couldn’t build a report. Try the file again or check it in the app.",
+    checkUnavailable: "The browser check is unavailable. Choose the file again to retry or check it in the app.",
+    checkUnavailableSummary: "Check unavailable",
     downloadToConvert: "Download to convert",
   },
   versions: {
     title: "Which After Effects do you have?",
-    lead: "Pick your version to see which projects it opens after conversion.",
+    lead: "Pick your version to see which projects you can convert for it.",
     pickLabel: "Your After Effects",
-    opens: "Projects from After Effects {list} open in your {year} after conversion.",
+    opens: "You can make a copy for After Effects {year} from projects saved in After Effects {list}.",
     and: "and",
     verified: "Verified",
     experimental: "Experimental",
@@ -71,7 +73,7 @@ export const en = glue({
     titleBefore: "Know what changes ",
     plate: "before",
     titleAfter: " you convert.",
-    lead: "Every file says in a word what will happen: nothing lost, a number of changes, or can’t convert. The report lists each change before anything is written, and originals are never touched.",
+    lead: "Before you save a copy, the report shows the changes the app found and anything that blocks conversion. Files in the list are protected from being overwritten.",
     alt: "AEP Downgrader with four files in the list. The report for one of them says what changes in a copy for After Effects 2024.",
   },
   privacy: {
@@ -85,7 +87,7 @@ export const en = glue({
     more: "Privacy notes",
   },
   compat: {
-    showBasis: true,
+    evidence: {} as Record<number, string>, // English evidence comes from the core.
     title: "Honest about every version.",
     lead: "A version is Verified only when converted files were opened in that After Effects. Checking the copy against the one After Effects itself saves isn’t enough: until then the version stays Experimental.",
     version: "Version",
@@ -157,7 +159,7 @@ export const en = glue({
       },
       {
         q: "What gets lost?",
-        a: "Only what the older version doesn’t have, the same as with Save a Copy As. Effects that exist only in the newer version stay in the file, and After Effects shows them as missing. The report lists every change before you convert.",
+        a: "Some settings are removed, such as Shadow Color when converting to After Effects 2023. Effects the older version lacks stay in the file and appear as missing. Color settings, Compound Blur and panel layouts can differ from a copy saved by After Effects.",
       },
       {
         q: "Which versions are supported?",

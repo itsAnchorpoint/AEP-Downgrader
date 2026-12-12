@@ -15,6 +15,9 @@ export interface FileInfo {
   name: string;
   size: number;
   kind: FileKind;
+  /** Release year from the core, including presets without a version word. */
+  release?: string;
+  targets: number[];
   version?: {
     major: number;
     minor: number;
@@ -35,7 +38,7 @@ export interface TargetInfo {
 }
 
 export interface Note {
-  severity: "info" | "warn" | "block";
+  severity: "info" | "change" | "warn" | "block";
   code: string;
   params: Record<string, string | number | string[]>;
 }
@@ -43,6 +46,8 @@ export interface Note {
 export interface Preflight {
   target: number;
   blocked: boolean;
+  experimental: boolean;
+  changeCount: number;
   notes: Note[];
 }
 

@@ -108,9 +108,9 @@ describe("helpers", () => {
       { major: 25, name: "2025", status: "verified" as const },
       { major: 22, name: "2022", status: "experimental" as const },
     ];
-    const file = (major: number) => ({ version: { major } }) as never;
+    const file = (major: number) => ({ targets: targets.map((t) => t.major).filter((n) => n < major) }) as never;
     expect(pickTarget(targets, [file(26)])).toBe(25);
-    expect(pickTarget(targets, [file(22)])).toBe(26);
+    expect(pickTarget(targets, [file(22)])).toBeNull();
     expect(pickTarget([], [])).toBeNull();
   });
 

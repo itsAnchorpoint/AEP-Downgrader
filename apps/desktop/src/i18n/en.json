@@ -31,12 +31,15 @@
     "showReport": "Show report",
     "hideReport": "Hide report",
     "summary": {
-      "clean": "Nothing lost",
+      "clean": "No loss detected",
       "changes": "Changes: {{count}}",
-      "checking": "Checking…"
+      "checking": "Checking…",
+      "failed": "Check failed"
     },
     "experimental": "Copies for After Effects {{year}} haven’t been opened in it yet. Keep your originals.",
-    "nothingToConvert": "None of these files can be converted to After Effects {{year}}."
+    "nothingToConvert": "None of these files can be converted to After Effects {{year}}.",
+    "retry": "Retry check",
+    "noTarget": "No older target is available for these files."
   },
   "file": {
     "version": "After Effects {{name}}",
@@ -68,21 +71,15 @@
   },
   "report": {
     "for": "Copy for",
-    "safe": "Originals are never changed.",
+    "safe": "All source files in the queue are protected.",
     "loading": "Checking the file…",
     "saved": "Saved in"
   },
   "note": {
-    "shadow-color-removed_one": "Shadow Color will be removed from {{count}} layer",
-    "shadow-color-removed_other": "Shadow Color will be removed from {{count}} layers",
-    "light-environment-removed_one": "Environment light settings will be removed from {{count}} light",
-    "light-environment-removed_other": "Environment light settings will be removed from {{count}} lights",
     "layer-style-option-removed_one": "{{count}} layer style option that older versions don’t have will be removed",
     "layer-style-option-removed_other": "{{count}} layer style options that older versions don’t have will be removed",
     "3d-material-removed": "3D material settings will be removed ({{count}})",
-    "newer-data-removed": "Data that only newer versions understand will be removed ({{count}})",
-    "layer-records-shortened_one": "{{count}} layer will be stored in the older format. Nothing changes on screen.",
-    "layer-records-shortened_other": "{{count}} layers will be stored in the older format. Nothing changes on screen.",
+    "newer-data-removed": "Data entries used only by newer versions will be omitted ({{count}}).",
     "matte-not-adjacent_one": "{{count}} layer uses a track matte that is not the layer directly above it",
     "matte-not-adjacent_other": "{{count}} layers use a track matte that is not the layer directly above them",
     "matte-not-adjacent-hint": "After Effects 2022 only takes the matte from the layer directly above. Choose 2023 or newer, or move each matte layer right above the layer that uses it.",
@@ -97,12 +94,15 @@
     "text-animator-ranges": "Text animator ranges may render slightly differently",
     "plugins-kept": "Third-party plugins used: {{names}}",
     "experimental-target": "Experimental: copies for this version haven’t been opened in it yet. Keep your originals.",
-    "no-changes": "Nothing will be lost: everything in this file exists in After Effects {{year}}.",
+    "no-changes": "No loss detected for After Effects {{year}}.",
     "target-not-older": "This file is from After Effects {{from}}. To convert it, choose a version older than {{from}}.",
     "file-unreadable": "This file can’t be read, so it can’t be converted.",
     "unknown": "Unknown note ({{code}})",
     "plugins-kept-hint": "They stay in the file. Install them in the older After Effects too, or it shows them as missing.",
-    "effects-removed-hint": "They stay in the file. It still opens, and After Effects shows them as missing."
+    "effects-removed-hint": "They stay in the file. After Effects may list them as missing.",
+    "shadow-color-removed": "Shadow Color properties removed in the copy ({{count}})",
+    "light-environment-removed": "Environment light parameters removed in the copy ({{count}})",
+    "layer-records-shortened": "Layer records stored in the older format ({{count}})"
   },
   "converting": {
     "title": "Converting",
@@ -124,14 +124,15 @@
   "error": {
     "write-failed": "Couldn’t save the copy. Check that the folder is writable and the disk has space.",
     "unreadable": "Couldn’t read the file",
-    "would-overwrite-source": "The copy would replace the original. Change the name pattern or the save folder in Settings.",
+    "would-overwrite-source": "The copy would replace a file in the queue. Choose another name or folder.",
     "not-a-downgrade": "Already saved in this version or an older one",
     "unsupported-target": "This target version isn’t supported yet",
     "unsupported-source": "Saved in a version the app doesn’t know yet",
     "structure-not-understood": "Part of the file is unfamiliar to the app",
     "damaged": "The file looks damaged",
     "matte-not-adjacent": "A matte layer isn’t directly above the layer that uses it",
-    "unknown": "Conversion failed"
+    "unknown": "Conversion failed",
+    "output-conflict": "Another copy in this batch has the same name. Select Add a number or choose another folder."
   },
   "done": {
     "title_one": "{{count}} file converted",
@@ -219,8 +220,12 @@
     "checkFailed": "Couldn’t reach GitHub. Check your internet connection.",
     "groupFiles": "Saving",
     "groupLook": "Appearance",
-    "overwriteHint": "Replaces earlier copies with the same name. Originals are never replaced.",
-    "patternSame": "With this pattern the copy gets the original’s name and can’t be saved next to it. Add {year}, or save to a folder."
+    "overwriteHint": "Replaces any file with the same name outside the queue. All queued originals are protected.",
+    "patternSame": {
+      "rename": "The name matches the original. A number will be added to the copy.",
+      "skip": "The name matches the original. The file will be skipped.",
+      "overwrite": "The original is protected. Add {year} to the name or save to another folder."
+    }
   },
   "privacy": {
     "title": "Privacy",

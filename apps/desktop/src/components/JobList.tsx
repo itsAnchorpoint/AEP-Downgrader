@@ -2,9 +2,9 @@ import { ArrowRight, Ban, Check, CircleAlert, CircleX, Clock, FolderOpen, Loader
 import { motion } from "motion/react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { aeMajorForFormat } from "../lib/format";
+import type { Check as FileCheck } from "../store";
 import { platform } from "../lib/platform";
-import type { FileInfo, Note, Preflight, ProgressEvent } from "../lib/ipc-types";
+import type { FileInfo, ProgressEvent } from "../lib/ipc-types";
 import { ipc } from "../lib/ipc";
 import { Button } from "./ui";
 import { FileTypeIcon } from "./FileRow";
@@ -13,13 +13,6 @@ import { useNoteText } from "./Report";
 
 /** Finder on macOS, Explorer on Windows, a folder elsewhere. */
 const SHOW_IN = platform === "mac" ? "done.showFinder" : platform === "windows" ? "done.showExplorer" : "done.showFolder";
-
-/** The version a file was saved in, as a year; presets only know their format. */
-function sourceYear(file: FileInfo) {
-  if (file.version?.name) return file.version.name;
-  const major = file.format ? aeMajorForFormat(file.format.major) : null;
-  return major !== null ? String(2000 + major) : "";
-}
 
 function ProgressTrack({ state }: { state: ProgressEvent["state"] }) {
   const { t } = useTranslation();
@@ -63,7 +56,7 @@ function Status({ state }: { state: ProgressEvent["state"] }) {
 }
 
 /** One line under a finished file: why it needs attention. Clean results say nothing. */
-function Outcome({ event, warnings, file }: { event: ProgressEvent; warnings: Note[]; file: FileInfo }) {
+function Outcome({ event, report, file }: { event: ProgressEvent; report?: FileCheck; file: FileInfo }) {
   const { t } = useTranslation();
   const noteText = useNoteText();
   const details = <DetailsButton fileId={file.id} name={file.name} />;
@@ -94,13 +87,14 @@ function Outcome({ event, warnings, file }: { event: ProgressEvent; warnings: No
       </p>
     );
   }
-  if (event.state === "done" && warnings.length > 0) {
+  if (event.state === "done" && report?.status === "ready" && report.changeCount > 0) {
     // The notes describe the conversion ahead of time; here they become a count, the list on hover.
+    const warnings = report.notes.filter((n) => n.severity === "warn" || n.severity === "change");
     return (
       <p className={`${line} font-bold text-warn`} title={warnings.map((n) => noteText(n).text).join("\n")}>
         <CircleAlert className="mt-px size-4.5 shrink-0" aria-hidden />
         <span className="underline decoration-dotted decoration-1 underline-offset-4">
-          {t("done.changes", { count: warnings.length })}
+          {t("done.changes", { count: report.changeCount })}
         </span>
       </p>
     );
@@ -118,7 +112,7 @@ export function JobList({
   finished,
 }: {
   files: FileInfo[];
-  reports: Record<string, Preflight>;
+  reports: Record<string, FileCheck>;
   progress: Record<string, ProgressEvent>;
   year: string;
   /** Finished lists show the result and a folder button; running lists show progress bars. */
@@ -129,8 +123,6 @@ export function JobList({
     <ul className="min-h-0 overflow-x-hidden overflow-y-auto overscroll-contain scroll-fade pb-4 border-t border-line">
       {files.map((file, index) => {
         const event = progress[file.id] ?? { id: file.id, state: "queued" as const };
-        // What this file lost; the experimental note is about the version, not the file.
-        const warnings = reports[file.id]?.notes.filter((n) => n.severity === "warn" && n.code !== "experimental-target") ?? [];
         const name = finished && event.outputPath ? outputFileName(event.outputPath) : file.name;
         return (
           <motion.li
@@ -143,11 +135,11 @@ export function JobList({
             <div className="grid min-h-[62px] grid-cols-[3rem_minmax(0,1fr)_auto] items-center gap-x-4 py-2 pr-1 pl-1">
               <FileTypeIcon file={file} />
               <span className="min-w-0">
-                <span className="block truncate text-[17px] font-extrabold tracking-tight select-text" title={name}>
+                <span className="block truncate text-[17px] font-extrabold tracking-tight select-text" title={event.outputPath ?? file.path}>
                   {name}
                 </span>
                 <span className="flex items-center gap-1.5 font-mono text-sm text-muted">
-                  {sourceYear(file)}
+                  {file.release}
                   <ArrowRight className="size-3.5" aria-hidden />
                   {year}
                 </span>
@@ -155,7 +147,7 @@ export function JobList({
               {finished ? (
                 event.state === "done" &&
                 event.outputPath && (
-                  <Button onClick={() => void ipc.revealInFolder(event.outputPath!)}>
+                  <Button title={event.outputPath} onClick={() => void ipc.revealInFolder(event.outputPath!)}>
                     <FolderOpen className="size-4" aria-hidden />
                     {t(SHOW_IN)}
                   </Button>
@@ -164,7 +156,7 @@ export function JobList({
                 <Status state={event.state} />
               )}
             </div>
-            {finished ? <Outcome event={event} warnings={warnings} file={file} /> : <ProgressTrack state={event.state} />}
+            {finished ? <Outcome event={event} report={reports[file.id]} file={file} /> : <ProgressTrack state={event.state} />}
           </motion.li>
         );
       })}

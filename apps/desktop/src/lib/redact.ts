@@ -77,25 +77,28 @@ export function redactAll(texts: string[], known: KnownPaths = {}): string[] {
   }
 
   const literals = [
-    ...(known.files ?? []).map((path) => ({ path, kind: "file" as Kind })),
-    ...(known.folders ?? []).map((path) => ({ path, kind: "folder" as Kind })),
+    ...Array.from(new Set(known.files)).map((path) => ({ path, kind: "file" as Kind })),
+    ...Array.from(new Set(known.folders)).map((path) => ({ path, kind: "folder" as Kind })),
   ]
     .filter((item) => item.path.length > 0)
-    .sort((a, b) => b.path.length - a.path.length);
+    .sort((a, b) => b.path.length - a.path.length)
+    .flatMap(({ path, kind }) => {
+      // A folder also swallows a following filename, which makes the match a different path.
+      const tail = kind === "folder" ? String.raw`(?:[\\/]+[^\s${BAD}]*)?` : "";
+      const variants = new Set([path, path.replace(/\\/g, "\\\\")]);
+      return Array.from(variants, (variant) => ({
+        variant,
+        kind,
+        pattern: new RegExp(`${escapeRegExp(variant)}${tail}(?![A-Za-z0-9_])`, "g"),
+      }));
+    });
 
   return texts.map((text) => {
     let out = text;
-    // Pass 1: paths the app knows, exactly as written (also with backslashes doubled, as in JSON).
-    for (const { path, kind } of literals) {
-      const variants = new Set([path, path.replace(/\\/g, "\\\\")]);
-      for (const variant of variants) {
-        // A folder also swallows what follows it ("<folder>/Intro_AE2024.aep"): that is a new path.
-        const tail = kind === "folder" ? String.raw`(?:[\\/]+[^\s${BAD}]*)?` : "";
-        const pattern = new RegExp(`${escapeRegExp(variant)}${tail}(?![A-Za-z0-9_])`, "g");
-        out = out.replace(pattern, (match) => {
-          const rest = match.length > variant.length;
-          return tagFor(match, rest ? "path" : kind);
-        });
+    // Pass 1: match known paths literally, including JSON-escaped variants.
+    for (const { variant, kind, pattern } of literals) {
+      if (out.includes(variant)) {
+        out = out.replace(pattern, (match) => tagFor(match, match.length > variant.length ? "path" : kind));
       }
     }
     // Pass 2: any other path-like text.

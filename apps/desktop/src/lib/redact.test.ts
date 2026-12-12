@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { redactAll, redactText } from "./redact";
 
 const NAMES = ["jane", "doe", "acme", "kristina", "müller", "иванов", "проект", "clients"];
@@ -186,4 +186,20 @@ describe("no user name survives", () => {
       expect(redactText(sample.replace("${user}", user))).not.toMatch(/kristina/i);
     });
   }
+});
+
+it("redacts repeated filenames in a full log without recompiling the same patterns per line", () => {
+  const paths = Array.from({ length: 10 }, (_, i) => "/home/Jane Doe/Client " + i + "/Intro.aep");
+  const calls = vi.spyOn(globalThis, "RegExp");
+  let creations: number;
+  try {
+    const lines = Array.from({ length: 500 }, (_, i) => paths[i % paths.length]);
+    const output = redactAll(lines, { files: lines });
+    creations = calls.mock.calls.length;
+    expect(output[499]).toBe("<file-10>.aep");
+    expectNoLeak(output.join(" "));
+  } finally {
+    calls.mockRestore();
+  }
+  expect(creations).toBeLessThanOrEqual(paths.length * 2);
 });
