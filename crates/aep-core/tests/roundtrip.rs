@@ -30,6 +30,8 @@ fn fixtures_roundtrip() {
                 .map(|e| e.path())
                 .filter(|p| p.extension().is_some_and(|e| e == "aep")),
         );
+    } else {
+        eprintln!("SKIP: fixtures-local not present for round-trip checks");
     }
     files.sort();
     assert!(!files.is_empty(), "no .aep fixture found in {FIXTURES}");

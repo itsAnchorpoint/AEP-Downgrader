@@ -22,13 +22,6 @@ const FIXTURE_26: &str = concat!(
     "/../../tests/fixtures/TEST26-x.aep"
 );
 
-/// A fresh output path in the system temp directory.
-fn temp_out(name: &str) -> String {
-    let mut path = std::env::temp_dir();
-    path.push(format!("aep-cli-test-{}-{name}", std::process::id()));
-    path.to_string_lossy().into_owned()
-}
-
 /// Run `aep` and return its exit code and stdout.
 fn aep(args: &[&str]) -> (i32, String) {
     let out = Command::new(env!("CARGO_BIN_EXE_aep"))
@@ -108,8 +101,8 @@ fn diff_full_shows_details() {
 
 #[test]
 fn convert_downgrades_and_roundtrips() {
-    let out = temp_out("out23.aep");
-    let _ = std::fs::remove_file(&out);
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("out23.aep").to_string_lossy().into_owned();
     let (code, stdout) = aep(&["convert", FIXTURE, out.as_str(), "--to", "23"]);
     assert_eq!(code, 0, "convert should succeed; stdout: {stdout}");
     assert!(
@@ -120,6 +113,8 @@ fn convert_downgrades_and_roundtrips() {
         stdout.lines().any(|l| l.starts_with("OK 95.5 -> 94.9")),
         "expected a line starting with 'OK 95.5 -> 94.9', got:\n{stdout}"
     );
+    assert!(stdout.contains("warn: shadow-color-removed x2"));
+    assert!(stdout.contains("AE 23 experimental"));
     // The converted file must round-trip.
     let (code, stdout) = aep(&["roundtrip", out.as_str()]);
     assert_eq!(
@@ -128,7 +123,6 @@ fn convert_downgrades_and_roundtrips() {
     );
     // Converting again to the same output is refused.
     assert_eq!(aep(&["convert", FIXTURE, out.as_str(), "--to", "23"]).0, 1);
-    let _ = std::fs::remove_file(&out);
 }
 
 #[test]
@@ -166,4 +160,51 @@ fn diff_no_noise_hides_noise() {
         last.contains("noise hidden"),
         "last line should contain 'noise hidden', got: {last}"
     );
+}
+
+#[test]
+fn convert_preserves_preexisting_temporary_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let tmp = dir.path().join("project.aep.tmp");
+    let out = dir.path().join("project.aep");
+    std::fs::write(&tmp, "owned by another application").unwrap();
+    assert_eq!(
+        aep(&["convert", FIXTURE, out.to_str().unwrap(), "--to", "23"]).0,
+        0
+    );
+    assert_eq!(std::fs::read(tmp).unwrap(), b"owned by another application");
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
+}
+
+#[cfg(unix)]
+#[test]
+fn convert_refuses_to_replace_a_dangling_symlink() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("project.aep");
+    std::os::unix::fs::symlink("missing.aep", &out).unwrap();
+    assert_eq!(
+        aep(&["convert", FIXTURE, out.to_str().unwrap(), "--to", "23"]).0,
+        1
+    );
+    assert_eq!(
+        std::fs::read_link(out).unwrap(),
+        std::path::Path::new("missing.aep")
+    );
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+}
+
+#[cfg(unix)]
+#[test]
+fn copies_follow_the_output_directory_umask() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("project.aep");
+    let other = dir.path().join("regular-file");
+    std::fs::write(&other, "test").unwrap();
+    assert_eq!(
+        aep(&["convert", FIXTURE, out.to_str().unwrap(), "--to", "23"]).0,
+        0
+    );
+    let mode = |path| std::fs::metadata(path).unwrap().permissions().mode();
+    assert_eq!(mode(out), mode(other));
 }

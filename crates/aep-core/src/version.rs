@@ -29,6 +29,10 @@
 
 use std::fmt;
 
+/// Upper bounds shared by inspection and conversion.
+pub const NEWEST_KNOWN_MAJOR: u8 = 27;
+pub const NEWEST_KNOWN_FORMAT: u16 = 98;
+
 /// Platform a file was saved on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Platform {
@@ -174,7 +178,7 @@ impl Head {
 ///
 /// 13 → "CC 2014/2015", 14 → "CC 2017", 15 → "CC 2018", 16 → "CC 2019",
 /// 17 → "2020", 18 → "2021", 22 → "2022", 23 → "2023", 24 → "2024",
-/// 25 → "2025", 26 → "2026". Everything else (including 19, 20, 21 and 27) → `None`.
+/// 25 → "2025", 26 → "2026", 27 → "2027". Everything else → `None`.
 pub fn release_name(major: u8) -> Option<&'static str> {
     match major {
         13 => Some("CC 2014/2015"),
@@ -188,6 +192,15 @@ pub fn release_name(major: u8) -> Option<&'static str> {
         24 => Some("2024"),
         25 => Some("2025"),
         26 => Some("2026"),
+        27 => Some("2027"),
+        _ => None,
+    }
+}
+
+/// Presets have no app word. Format 93 is shared by older releases.
+pub fn release_for_format(major: u16) -> Option<&'static str> {
+    match major {
+        94..=NEWEST_KNOWN_FORMAT => release_name((major - 71) as u8),
         _ => None,
     }
 }
@@ -361,7 +374,8 @@ mod tests {
         assert_eq!(release_name(18), Some("2021"));
         assert_eq!(release_name(16), Some("CC 2019"));
         assert_eq!(release_name(21), None);
-        assert_eq!(release_name(27), None);
+        assert_eq!(release_name(27), Some("2027"));
+        assert_eq!(release_name(28), None);
     }
 
     #[test]

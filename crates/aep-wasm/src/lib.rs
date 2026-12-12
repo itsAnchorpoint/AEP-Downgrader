@@ -9,19 +9,17 @@
 //!    `result_ptr()` and `result_len()` say where the UTF-8 text is. It stays valid until the next call.
 //! 3. For the report, the page copies the whole file into a buffer from `alloc` and calls
 //!    `preflight(ptr, len, target)`: the same notes the app shows before converting (see [`report`]).
-//!    The conversion runs in memory and its bytes are thrown away; only the app writes a copy.
+//!    No converted bytes are produced; only the app writes a copy.
 
 use std::cell::RefCell;
 
 use aep_core::compat;
-use aep_core::convert::{ConvertError, Note as CoreNote, convert};
 use aep_core::inspect::{FileKind, inspect as inspect_prefix};
-use aep_core::version::{AppVersion, FormatVersion, Head, Platform, STAMPS, release_name};
-
-/// Newest After Effects the converter knows (the app's `NEWEST_KNOWN_MAJOR`).
-const NEWEST_KNOWN_MAJOR: u8 = 27;
-/// Newest preset format the converter knows (the app's `NEWEST_KNOWN_FORMAT`).
-const NEWEST_KNOWN_FORMAT: u16 = 98;
+use aep_core::report::Finding;
+use aep_core::version::{
+    AppVersion, FormatVersion, NEWEST_KNOWN_FORMAT, NEWEST_KNOWN_MAJOR, Platform,
+    release_for_format, release_name,
+};
 
 thread_local! {
     static RESULT: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
@@ -98,13 +96,10 @@ pub fn describe(prefix: &[u8]) -> String {
                     out.version = Some(head.app);
                     out.format = Some(head.format);
                     out.release = release_name(head.app.major());
-                    if head.app.major() > NEWEST_KNOWN_MAJOR {
+                    if head.app.major() > NEWEST_KNOWN_MAJOR
+                        || head.format.major > NEWEST_KNOWN_FORMAT
+                    {
                         out.problem = Some("too-new");
-                    } else {
-                        out.targets = compat::targets_for(&head)
-                            .into_iter()
-                            .map(|t| (t.ae_major, t.status.as_str()))
-                            .collect();
                     }
                 }
                 None => out.problem = Some("damaged"),
@@ -118,8 +113,6 @@ pub fn describe(prefix: &[u8]) -> String {
                     out.release = release_for_format(format.major);
                     if format.major > NEWEST_KNOWN_FORMAT {
                         out.problem = Some("too-new");
-                    } else {
-                        out.targets = preset_targets(format);
                     }
                 }
                 None => out.problem = Some("damaged"),
@@ -138,107 +131,49 @@ pub fn describe(prefix: &[u8]) -> String {
             out.problem = Some("not-ae-file");
         }
     }
+    if let Some(format) = out.format
+        && out.problem.is_none()
+    {
+        out.targets = compat::targets_for_format(format)
+            .into_iter()
+            .map(|t| (t.ae_major, t.status.as_str()))
+            .collect();
+    }
     out.to_string()
 }
 
-/// What converting `bytes` to After Effects `target` would change, as the app's preflight
-/// (`apps/desktop/src-tauri/src/engine.rs`) reports it:
-///
-/// ```text
-/// {"target":24,"blocked":false,
-///  "notes":[{"severity":"info"|"warn"|"block","code":"shadow-color-removed","params":{"count":2}}, …]}
-/// ```
-///
-/// Codes and params are the app's: `effects-removed` and `plugins-kept` carry `names` (and `year`),
-/// an Experimental target adds `experimental-target`, a failure is a single blocking note.
+/// The desktop preflight schema. The core decides severity, change counts
+/// and compatibility; this adapter only encodes JSON.
 pub fn report(bytes: &[u8], target: u32) -> String {
-    let blocked = |code: &str| {
-        format!(
-            "{{\"target\":{target},\"blocked\":true,\"notes\":[{{\"severity\":\"block\",\"code\":\"{code}\",\"params\":{{}}}}]}}"
-        )
-    };
-    let Ok(major) = u8::try_from(target) else {
-        return blocked("unsupported-target");
-    };
-    let (is_blocked, mut notes): (bool, Vec<String>) = match convert(bytes, major) {
-        Ok(done) => (false, done.notes.iter().map(core_note).collect()),
-        Err(ConvertError::Blocked(notes)) => (true, notes.iter().map(core_note).collect()),
-        Err(error) => return blocked(error_code(&error)),
-    };
-    notes.extend(effect_notes(bytes, major));
-    let experimental =
-        compat::target(major).is_some_and(|t| t.status == compat::Status::Experimental);
-    if experimental && !is_blocked {
-        notes.push(
-            "{\"severity\":\"warn\",\"code\":\"experimental-target\",\"params\":{}}".to_string(),
-        );
-    }
+    let report = aep_core::report::preflight(bytes, target);
+    let notes: Vec<_> = report.notes.iter().map(finding_json).collect();
     format!(
-        "{{\"target\":{target},\"blocked\":{is_blocked},\"notes\":[{}]}}",
+        r#"{{"target":{target},"blocked":{},"experimental":{},"changeCount":{},"notes":[{}]}}"#,
+        report.blocked,
+        report.experimental,
+        report.change_count(),
         notes.join(",")
     )
 }
 
-/// The app's `error_code`: the code the page translates for every way a conversion can fail.
-fn error_code(error: &ConvertError) -> &'static str {
-    match error {
-        ConvertError::Blocked(notes) => notes
-            .iter()
-            .find(|n| n.code.is_blocker())
-            .map_or("structure-not-understood", |n| n.code.as_str()),
-        ConvertError::NotADowngrade { .. } => "not-a-downgrade",
-        ConvertError::UnsupportedTarget { .. } => "unsupported-target",
-        ConvertError::UnknownSource { format } if format.major < 94 => "not-a-downgrade",
-        ConvertError::UnknownSource { .. } => "unsupported-source",
-        ConvertError::NotRoundTrip => "structure-not-understood",
-        ConvertError::Unreadable(_) | ConvertError::NoHead | ConvertError::NotAProject(_) => {
-            "damaged"
-        }
+fn finding_json(note: &Finding) -> String {
+    let mut params = Vec::new();
+    if let Some(count) = note.count {
+        params.push(format!(r#""count":{count}"#));
     }
-}
-
-fn core_note(note: &CoreNote) -> String {
-    let severity = if note.code.is_blocker() {
-        "block"
-    } else {
-        "info"
-    };
+    if !note.names.is_empty() {
+        let names: Vec<_> = note.names.iter().map(|name| json_string(name)).collect();
+        params.push(format!(r#""names":[{}]"#, names.join(",")));
+    }
+    if let Some(year) = note.year {
+        params.push(format!(r#""year":{}"#, json_string(year)));
+    }
     format!(
-        "{{\"severity\":\"{severity}\",\"code\":\"{}\",\"params\":{{\"count\":{}}}}}",
-        note.code.as_str(),
-        note.count
+        r#"{{"severity":"{}","code":"{}","params":{{{}}}}}"#,
+        note.severity.as_str(),
+        note.code,
+        params.join(",")
     )
-}
-
-/// The app's `effect_notes`: built-in effects the target lacks, and third-party plugins.
-fn effect_notes(bytes: &[u8], major: u8) -> Vec<String> {
-    let Ok(file) = aep_core::riff::parse(bytes) else {
-        return Vec::new();
-    };
-    let found = aep_core::effects::report(&file, major);
-    let names = |list: &[aep_core::effects::UsedEffect]| {
-        let quoted: Vec<String> = list.iter().map(|e| json_string(&e.name)).collect();
-        format!("[{}]", quoted.join(","))
-    };
-    let mut notes = Vec::new();
-    if !found.missing.is_empty() {
-        let year = release_name(major)
-            .map_or_else(|| (2000 + u32::from(major)).to_string(), str::to_string);
-        notes.push(format!(
-            "{{\"severity\":\"warn\",\"code\":\"effects-removed\",\"params\":{{\"count\":{},\"names\":{},\"year\":{}}}}}",
-            found.missing.len(),
-            names(&found.missing),
-            json_string(&year)
-        ));
-    }
-    if !found.third_party.is_empty() {
-        notes.push(format!(
-            "{{\"severity\":\"info\",\"code\":\"plugins-kept\",\"params\":{{\"count\":{},\"names\":{}}}}}",
-            found.third_party.len(),
-            names(&found.third_party)
-        ));
-    }
-    notes
 }
 
 /// `text` as a JSON string literal. Effect names come from the file, so anything may be in them.
@@ -255,28 +190,6 @@ fn json_string(text: &str) -> String {
     }
     out.push('"');
     out
-}
-
-/// The targets of a preset: as for a project with the same format major ([`compat::targets_for`]
-/// reads only the format of the head it is given).
-fn preset_targets(format: FormatVersion) -> Vec<(u8, &'static str)> {
-    let head = Head {
-        format,
-        app: STAMPS[0].word,
-    };
-    compat::targets_for(&head)
-        .into_iter()
-        .map(|t| (t.ae_major, t.status.as_str()))
-        .collect()
-}
-
-/// The After Effects release a format major comes from: 98 is 2027 down to 94 for 2023
-/// (93 is shared by several releases, so it has no single name).
-fn release_for_format(major: u16) -> Option<&'static str> {
-    match major {
-        94..=98 => release_name((major - 71) as u8),
-        _ => None,
-    }
 }
 
 fn platform(app: AppVersion) -> &'static str {
@@ -409,10 +322,101 @@ mod tests {
         );
         assert!(!to24.contains("experimental-target"), "{to24}");
         let to23 = report(&full("TEST26-x.aep"), 23);
-        assert!(to23.contains("\"code\":\"experimental-target\""), "{to23}");
+        assert!(to23.contains("\"experimental\":true"), "{to23}");
+        assert!(!to23.contains("experimental-target"), "{to23}");
         let same = report(&full("TEST24-x.aep"), 24);
         assert!(same.contains("\"code\":\"not-a-downgrade\""), "{same}");
         assert!(report(b"nope", 24).contains("\"blocked\":true"));
+    }
+
+    #[test]
+    fn unsupported_formats_do_not_advertise_targets() {
+        use aep_core::riff::{Node, RiffFile};
+        for (form, data, problem) in [
+            (*b"Egg!", vec![0, 99, 0, 6, 0x0f, 0x18, 6, 78], "too-new"),
+            (
+                *b"FaFX",
+                vec![0, 0, 0, 3, 0, 1, 0, 98, 0, 0, 0, 6],
+                "damaged",
+            ),
+        ] {
+            let bytes = RiffFile {
+                form,
+                children: vec![Node::Chunk { id: *b"head", data }],
+                trailer: vec![],
+            }
+            .to_bytes();
+            let text = describe(&bytes);
+            assert!(
+                text.contains(&format!(r#""problem":"{problem}""#)),
+                "{text}"
+            );
+            assert!(text.contains(r#""targets":[]"#), "{text}");
+        }
+    }
+
+    #[test]
+    fn properties_are_changes_but_status_is_not() {
+        let input = include_bytes!("../../../tests/fixtures/TEST24-x.aep");
+        let text = report(input, 23);
+        assert!(text.contains(r#""changeCount":1"#), "{text}");
+        assert!(
+            text.contains(
+                r#""severity":"warn","code":"shadow-color-removed","params":{"count":2}"#
+            ),
+            "{text}"
+        );
+        assert!(text.contains(r#""experimental":true"#), "{text}");
+        assert!(!text.contains("experimental-target"), "{text}");
+    }
+
+    #[test]
+    fn projects_templates_and_presets_list_only_older_targets() {
+        use aep_core::riff::{Node, RiffFile};
+        for major in 22..=27u32 {
+            for preset in [false, true] {
+                // Both AEP and AET use Egg! and the same project header.
+                let format = major + 71;
+                let mut data = vec![0; 16];
+                if preset {
+                    data[..4].copy_from_slice(&3u32.to_be_bytes());
+                    data[4..8].copy_from_slice(&format.to_be_bytes());
+                } else {
+                    data[..2].copy_from_slice(&(format as u16).to_be_bytes());
+                    let word = (major >> 3) << 26 | (major & 7) << 19 | 0x03000600;
+                    data[4..8].copy_from_slice(&word.to_be_bytes());
+                }
+                let bytes = RiffFile {
+                    form: if preset { *b"FaFX" } else { *b"Egg!" },
+                    children: vec![Node::Chunk { id: *b"head", data }],
+                    trailer: vec![],
+                }
+                .to_bytes();
+                let json = describe(&bytes);
+                // Format 93 is shared with older releases: no unambiguous preset year.
+                let release = if preset && major == 22 {
+                    "null".to_owned()
+                } else {
+                    format!(r#""20{major}""#)
+                };
+                assert!(
+                    json.contains(&format!(r#""release":{release},"targets":["#)),
+                    "{json}"
+                );
+                let targets = json.split_once(r#""targets":["#).unwrap().1;
+                for target in 22..=26 {
+                    assert_eq!(
+                        targets.contains(&format!(r#""major":{target},"#)),
+                        target < major,
+                        "{json}"
+                    );
+                    assert_eq!(
+                        report(&bytes, target).contains(r#""blocked":false"#),
+                        target < major
+                    );
+                }
+            }
+        }
     }
 
     #[test]

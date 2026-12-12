@@ -7,7 +7,7 @@
 //!
 //! One table feeds the app, the command line and the documentation.
 
-use crate::version::{Head, release_name};
+use crate::version::{FormatVersion, Head, release_name};
 
 /// How far a target has been verified.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -81,7 +81,12 @@ pub fn target(ae_major: u8) -> Option<Target> {
 /// the entries of [`TARGETS`] whose `ae_major` is in
 /// [`crate::convert::targets_for`]`(head)`.
 pub fn targets_for(head: &Head) -> Vec<Target> {
-    let majors = crate::convert::targets_for(head);
+    targets_for_format(head.format)
+}
+
+/// Compatible targets for a project, template or animation preset.
+pub fn targets_for_format(format: FormatVersion) -> Vec<Target> {
+    let majors = crate::convert::targets_for_format(format);
     TARGETS
         .iter()
         .filter(|t| majors.contains(&t.ae_major))
@@ -122,7 +127,7 @@ pub fn markdown_table() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::version::{AppVersion, FormatVersion};
+    use crate::version::AppVersion;
 
     #[test]
     fn status_as_str() {

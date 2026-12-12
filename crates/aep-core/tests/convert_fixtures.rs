@@ -210,7 +210,7 @@ fn test_d_26_to_24() {
 #[test]
 fn test_e_local_245_to_23() {
     if !Path::new(LOCAL_KIT24).is_dir() {
-        eprintln!("fixtures-local/kit24 not present; skipping");
+        eprintln!("SKIP: 24.5 to 23 comparison (missing local fixtures)");
         return;
     }
     let input = local("AEPD_test_24.5_win.aep");
@@ -254,7 +254,7 @@ fn test_e_local_245_to_23() {
 #[test]
 fn test_e_local_245_23_to_22_blocked() {
     if !Path::new(LOCAL_KIT24).is_dir() {
-        eprintln!("fixtures-local/kit24 not present; skipping");
+        eprintln!("SKIP: 23 to 22 matte blocker (missing local fixtures)");
         return;
     }
     let input = local("AEPD_test_24.5_win_as_23.aep");
@@ -284,7 +284,7 @@ fn local27(name: &str) -> Vec<u8> {
 #[test]
 fn test_f_local_270_to_26() {
     if !Path::new(LOCAL_SHIIRU27).is_dir() {
-        eprintln!("fixtures-local/shiiru27 not present; skipping");
+        eprintln!("SKIP: 27 to 26 comparison (missing local fixtures)");
         return;
     }
     let input = local27("AEPD_test_27.0_mac.aep");
@@ -325,7 +325,7 @@ fn test_f_local_270_to_26() {
 #[test]
 fn test_g_local_26_to_25() {
     if !Path::new(LOCAL_SHIIRU27).is_dir() {
-        eprintln!("fixtures-local/shiiru27 not present; skipping");
+        eprintln!("SKIP: 26 to 25 comparison (missing local fixtures)");
         return;
     }
     let input = local27("AEPD_test_27.0_as_26.x.aep");
@@ -362,7 +362,7 @@ fn test_g_local_26_to_25() {
 #[test]
 fn test_h_local_270_preset_to_every_target() {
     if !Path::new(LOCAL_SHIIRU27).is_dir() {
-        eprintln!("fixtures-local/shiiru27 not present; skipping");
+        eprintln!("SKIP: 27 preset to all targets (missing local fixtures)");
         return;
     }
     let input = local27("AEPD_preset_27.0.ffx");
@@ -420,7 +420,7 @@ const LOCAL_BIZONOV: &str = concat!(
 #[test]
 fn test_i_local_262_to_25_and_24() {
     if !Path::new(LOCAL_BIZONOV).is_dir() {
-        eprintln!("fixtures-local/bizonov not present; skipping");
+        eprintln!("SKIP: 26.2 to 25 and 24 comparisons (missing local fixtures)");
         return;
     }
     let read = |name: &str| std::fs::read(Path::new(LOCAL_BIZONOV).join(name)).expect("read");

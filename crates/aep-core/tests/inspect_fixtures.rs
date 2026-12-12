@@ -71,6 +71,7 @@ fn fixtures() {
                 .join(rel)
                 .exists()
         {
+            eprintln!("SKIP: {rel} not present");
             continue;
         }
         let data = read_prefix(rel);

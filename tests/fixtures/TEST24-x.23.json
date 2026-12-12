@@ -1,0 +1,9 @@
+{
+  "target": 23,
+  "blocked": false,
+  "experimental": true,
+  "changeCount": 1,
+  "notes": [
+    { "severity": "warn", "code": "shadow-color-removed", "params": { "count": 2 } }
+  ]
+}

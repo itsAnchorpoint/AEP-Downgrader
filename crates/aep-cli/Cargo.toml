@@ -12,3 +12,4 @@ path = "src/main.rs"
 
 [dependencies]
 aep-core = { path = "../aep-core" }
+tempfile = "3.27"

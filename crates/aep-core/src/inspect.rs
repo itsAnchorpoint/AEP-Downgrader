@@ -26,7 +26,7 @@
 //! - first `head`, in a `Project` → `head` via [`Head::parse`];
 //! - first `head`, in a `Preset`, with at least 12 data bytes →
 //!   `preset_format`: major = big-endian u32 at data[4..8], minor = big-endian
-//!   u32 at data[8..12], each clamped to `u16::MAX`.
+//!   u32 at data[8..12], each required to fit in a `u16`.
 //!
 //! Must never panic, whatever the input. Use u64 or checked arithmetic for offsets.
 
@@ -170,10 +170,8 @@ fn scan_rifx(prefix: &[u8], kind: FileKind) -> Inspection {
         } else if id == HEAD {
             if kind == FileKind::Project && head.is_none() {
                 head = Head::parse(data);
-            } else if kind == FileKind::Preset && preset_format.is_none() && data.len() >= 12 {
-                let major = (be32(&data[4..8]) & u64::from(u16::MAX)) as u16;
-                let minor = (be32(&data[8..12]) & u64::from(u16::MAX)) as u16;
-                preset_format = Some(FormatVersion { major, minor });
+            } else if kind == FileKind::Preset && preset_format.is_none() {
+                preset_format = crate::convert::preset_format(data);
             }
         }
 

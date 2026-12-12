@@ -12,5 +12,6 @@ pub mod convert;
 pub mod diff;
 pub mod effects;
 pub mod inspect;
+pub mod report;
 pub mod riff;
 pub mod version;

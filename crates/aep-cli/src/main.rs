@@ -15,6 +15,7 @@ use aep_core::compat;
 use aep_core::diff::{self, Change};
 use aep_core::riff::{Node, parse};
 use std::io::Write;
+use std::path::Path;
 use std::process::ExitCode;
 
 const USAGE: &str = "usage: aep <tree|roundtrip|diff|targets|convert|compat> ...\n\
@@ -267,20 +268,12 @@ fn targets(path: &str) -> ExitCode {
         }
     };
     let found = aep_core::inspect::inspect(&bytes);
-    // A preset has no version word, only a format; the targets depend on the format alone.
-    let head = match (found.head, found.preset_format) {
-        (Some(head), _) => head,
-        (None, Some(format)) => aep_core::version::Head {
-            format,
-            app: aep_core::version::AppVersion(0),
-        },
-        (None, None) => {
-            eprintln!("no head chunk in {path}");
-            return ExitCode::from(1);
-        }
+    let Some(format) = found.head.map(|h| h.format).or(found.preset_format) else {
+        eprintln!("no head chunk in {path}");
+        return ExitCode::from(1);
     };
     let mut out = String::new();
-    for target in compat::targets_for(&head) {
+    for target in compat::targets_for_format(format) {
         out.push_str(&format!("{} {}\n", target.ae_major, target.status.as_str()));
     }
     emit(&out);
@@ -323,6 +316,24 @@ fn convert_error_message(err: &aep_core::convert::ConvertError, path_in: &str) -
     }
 }
 
+/// Keep the final name free of partial data. No-clobber publication also protects files
+/// created by another process while the conversion was running.
+fn write_copy(out: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let dir = out.parent().unwrap_or(Path::new("."));
+    let mut builder = tempfile::Builder::new();
+    // Published copies inherit the same umask as ordinary new files in this folder.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        builder.permissions(std::fs::Permissions::from_mode(0o666));
+    }
+    let mut staged = builder.tempfile_in(dir)?;
+    staged.write_all(bytes)?;
+    staged.as_file().sync_all()?;
+    staged.persist_noclobber(out)?;
+    Ok(())
+}
+
 fn convert_cmd(path_in: &str, path_out: &str, major: u8) -> ExitCode {
     if std::path::Path::new(path_out).exists() {
         eprintln!("{path_out} already exists");
@@ -335,12 +346,17 @@ fn convert_cmd(path_in: &str, path_out: &str, major: u8) -> ExitCode {
             return ExitCode::from(1);
         }
     };
-    let converted = match aep_core::convert::convert(&bytes, major) {
+    let (converted, report) = match aep_core::report::convert_with_report(&bytes, major) {
         Ok(converted) => converted,
         Err(aep_core::convert::ConvertError::Blocked(notes)) => {
             eprintln!("conversion of {path_in} is blocked:");
             for note in &notes {
-                eprintln!("  {} x{}", note.code.as_str(), note.count);
+                eprintln!(
+                    "  {}: {} x{}",
+                    note.code.severity().as_str(),
+                    note.code.as_str(),
+                    note.count
+                );
             }
             return ExitCode::from(1);
         }
@@ -349,20 +365,23 @@ fn convert_cmd(path_in: &str, path_out: &str, major: u8) -> ExitCode {
             return ExitCode::from(1);
         }
     };
-    // Write to a temporary name first so a failure never leaves a partial
-    // `<out>` behind, then move it into place.
-    let tmp = format!("{path_out}.tmp");
-    if let Err(e) = std::fs::write(&tmp, &converted.bytes) {
-        eprintln!("cannot write {tmp}: {e}");
-        return ExitCode::from(1);
-    }
-    if let Err(e) = std::fs::rename(&tmp, path_out) {
-        eprintln!("cannot rename {tmp} to {path_out}: {e}");
+    if let Err(e) = write_copy(Path::new(path_out), &converted.bytes) {
+        eprintln!("cannot write {path_out}: {e}");
         return ExitCode::from(1);
     }
     let mut out = String::new();
-    for note in &converted.notes {
-        out.push_str(&format!("{} x{}\n", note.code.as_str(), note.count));
+    if report.experimental {
+        out.push_str(&format!("AE {major} experimental\n"));
+    }
+    for note in report.notes {
+        out.push_str(&format!("{}: {}", note.severity.as_str(), note.code));
+        if let Some(count) = note.count {
+            out.push_str(&format!(" x{count}"));
+        }
+        if !note.names.is_empty() {
+            out.push_str(&format!(" ({})", note.names.join(", ")));
+        }
+        out.push('\n');
     }
     out.push_str(&format!(
         "OK {} -> {}\n",

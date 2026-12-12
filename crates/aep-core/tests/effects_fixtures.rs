@@ -17,7 +17,7 @@ const LOCAL_SHIIRU27: &str = concat!(
 fn template_270_for_24_lists_what_after_effects_245_reported() {
     let path = Path::new(LOCAL_SHIIRU27).join("AEPD_template_27.0.aet");
     if !path.is_file() {
-        eprintln!("fixtures-local/shiiru27 not present; skipping");
+        eprintln!("SKIP: 27 template effects in 24 (missing local fixture)");
         return;
     }
     let file = parse(&std::fs::read(path).unwrap()).unwrap();

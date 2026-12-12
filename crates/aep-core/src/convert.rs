@@ -1,7 +1,7 @@
 //! Rewrite a project, template or animation preset so that an older After Effects opens it.
 //!
-//! The rules below reproduce what After Effects itself does in
-//! "Save a Copy As <older version>". They were derived by comparing files
+//! The rules below are based on `Save a Copy As <older version>` in After Effects.
+//! They were derived by comparing files
 //! that After Effects 24.5 saved from one project as 24.x, 23.x and 22.x, and files that
 //! After Effects 27.0 saved from one project as 27.0, 26.x and 25.x.
 //!
@@ -18,13 +18,15 @@
 //!    stamp's format major must be lower than the source's (else [`ConvertError::NotADowngrade`],
 //!    which also covers sources already below 94).
 //! 5. Apply the steps for every format major from the source down to the target's + 1,
-//!    highest first (table below). Collect notes.
-//! 6. If any note is a blocker, return [`ConvertError::Blocked`] with all notes. Nothing is written.
+//!    highest first (table below).
+//! 6. Collect the counts of applied rules, including blockers.
 //! 7. Stamp `head`. Project: write the target stamp's format and word into the first eight
 //!    bytes of the `head` chunk, keeping the source file's platform bits
 //!    (`stamp.word.with_platform(source.app.platform())`); `svap` is left alone. Preset: write
 //!    the stamp's format major and minor into `head[4..8]` and `head[8..12]`.
-//! 8. Serialize. Return the bytes, the notes, and the old and new [`Head`].
+//! 8. If blocked, return [`ConvertError::Blocked`] with all notes. Otherwise serialize and
+//!    return the bytes, notes, and old and new [`Head`]. [`crate::report::preflight`] checks
+//!    the same rules and reads effects from the original tree, skipping this serialization.
 //!
 //! # Steps (format major → what leaving it does)
 //!
@@ -97,8 +99,8 @@
 //! Blur effect; neither is reproduced.
 
 use crate::inspect::FileKind;
-use crate::riff::{FourCc, Node, RiffError, parse};
-use crate::version::{AppVersion, FormatVersion, Head, STAMPS, stamp_for};
+use crate::riff::{FourCc, Node, RiffError, RiffFile, parse};
+use crate::version::{AppVersion, FormatVersion, Head, NEWEST_KNOWN_FORMAT, STAMPS, stamp_for};
 
 const EGG: FourCc = *b"Egg!";
 const FAFX: FourCc = *b"FaFX";
@@ -155,7 +157,7 @@ impl NoteCode {
 
     /// `true` only for [`NoteCode::MatteNotAdjacent`].
     pub fn is_blocker(self) -> bool {
-        matches!(self, NoteCode::MatteNotAdjacent)
+        self.severity() == crate::report::Severity::Block
     }
 }
 
@@ -213,6 +215,46 @@ pub fn preset_format(head: &[u8]) -> Option<FormatVersion> {
 /// Convert `input` for After Effects `target_ae_major` (22, 23, 24, 25 or 26).
 /// See the module docs for the exact pipeline. Never panics on any input.
 pub fn convert(input: &[u8], target_ae_major: u8) -> Result<Converted, ConvertError> {
+    let (analysis, ()) = analyze(input, target_ae_major, |_| ())?;
+    analysis.finish()
+}
+
+/// Prepared tree of a single conversion. The preflight path drops it without
+/// allocating a second serialized project. Blockers are checked in both paths.
+pub(crate) struct Analysis {
+    file: RiffFile,
+    pub notes: Vec<Note>,
+    kind: FileKind,
+    from: Head,
+    to: Head,
+}
+
+impl Analysis {
+    pub fn blocked(&self) -> bool {
+        self.notes.iter().any(|note| note.code.is_blocker())
+    }
+
+    pub fn finish(self) -> Result<Converted, ConvertError> {
+        if self.blocked() {
+            return Err(ConvertError::Blocked(self.notes));
+        }
+        Ok(Converted {
+            bytes: self.file.to_bytes(),
+            notes: self.notes,
+            kind: self.kind,
+            from: self.from,
+            to: self.to,
+        })
+    }
+}
+
+/// A report can inspect the unmodified input (e.g. effect definitions) on
+/// the same parse. Byte-only conversion skips that extra walk.
+pub(crate) fn analyze<T>(
+    input: &[u8],
+    target_ae_major: u8,
+    inspect_source: impl FnOnce(&RiffFile) -> T,
+) -> Result<(Analysis, T), ConvertError> {
     // 1. Parse.
     let mut file = parse(input).map_err(ConvertError::Unreadable)?;
 
@@ -241,7 +283,7 @@ pub fn convert(input: &[u8], target_ae_major: u8) -> Result<Converted, ConvertEr
     let stamp = stamp_for(target_ae_major).ok_or(ConvertError::UnsupportedTarget {
         ae_major: target_ae_major,
     })?;
-    if head.format.major > 98 {
+    if head.format.major > NEWEST_KNOWN_FORMAT {
         return Err(ConvertError::UnknownSource {
             format: head.format,
         });
@@ -252,6 +294,8 @@ pub fn convert(input: &[u8], target_ae_major: u8) -> Result<Converted, ConvertEr
             target_format: stamp.format,
         });
     }
+
+    let source_info = inspect_source(&file);
 
     // 5. Apply the steps for every format major from the source down to the
     //    target's + 1, highest first.
@@ -264,7 +308,7 @@ pub fn convert(input: &[u8], target_ae_major: u8) -> Result<Converted, ConvertEr
             remove_chunks(children, OFL2, &mut newer[0])
         });
         for_each_children_mut(&mut file.children, &mut |children| {
-            remove_tdmn_pairs(children, &MAT_RAND_NAMES, &mut newer[1])
+            remove_tdmn_pairs(children, &MAT_RAND_NAMES, None, &mut newer[1])
         });
         for_each_children_mut(&mut file.children, &mut |children| {
             remove_chunks(children, MTSF, &mut newer[2])
@@ -278,7 +322,7 @@ pub fn convert(input: &[u8], target_ae_major: u8) -> Result<Converted, ConvertEr
             remove_lists_of_kind(children, GDV2, &mut newer[4])
         });
         for_each_children_mut(&mut file.children, &mut |children| {
-            remove_tdmn_pairs(children, &MATERIAL_PARADE_NAMES, &mut newer[5])
+            remove_tdmn_pairs(children, &MATERIAL_PARADE_NAMES, None, &mut newer[5])
         });
         for_each_children_mut(&mut file.children, &mut |children| {
             remove_chunks(children, CETY, &mut newer[6])
@@ -286,7 +330,7 @@ pub fn convert(input: &[u8], target_ae_major: u8) -> Result<Converted, ConvertEr
     }
     if from <= 95 && 95 <= to {
         for_each_children_mut(&mut file.children, &mut |children| {
-            rule_s1(children, &mut counts[0])
+            remove_tdmn_pairs(children, &[SHADOW_COLOR], Some(TDBS), &mut counts[0])
         });
     }
     if from <= 94 && 94 <= to {
@@ -297,7 +341,7 @@ pub fn convert(input: &[u8], target_ae_major: u8) -> Result<Converted, ConvertEr
             rule_l1(children, &mut counts[2])
         });
         for_each_children_mut(&mut file.children, &mut |children| {
-            rule_e1(children, &mut counts[3])
+            remove_tdmn_pairs(children, &LIGHT_NAMES, None, &mut counts[3])
         });
         for_each_children_mut(&mut file.children, &mut |children| {
             rule_b1(children, &mut counts[4])
@@ -322,14 +366,8 @@ pub fn convert(input: &[u8], target_ae_major: u8) -> Result<Converted, ConvertEr
     .map(|(code, count)| Note { code, count })
     .collect::<Vec<Note>>();
 
-    if notes.iter().any(|n| n.code.is_blocker()) {
-        return Err(ConvertError::Blocked(notes));
-    }
-
-    // 7. Stamp the head. Project: format and word, keeping the source platform bits; the
-    //    head is at least eight bytes long (Head::parse accepted it), so `write_into`
-    //    always succeeds. Preset: format major and minor; the head is at least 12 bytes
-    //    long (preset_format accepted it).
+    // 7. Stamp the head. Only the first head was validated above; reject
+    //    a malformed duplicate instead of indexing a short chunk.
     let new_head = match kind {
         FileKind::Preset => Head {
             format: stamp.format,
@@ -345,35 +383,44 @@ pub fn convert(input: &[u8], target_ae_major: u8) -> Result<Converted, ConvertEr
             && *id == HEAD
         {
             if kind == FileKind::Preset {
+                if data.len() < 12 {
+                    return Err(ConvertError::NoHead);
+                }
                 data[4..8].copy_from_slice(&u32::from(stamp.format.major).to_be_bytes());
                 data[8..12].copy_from_slice(&u32::from(stamp.format.minor).to_be_bytes());
-            } else {
-                new_head.write_into(data);
+            } else if !new_head.write_into(data) {
+                return Err(ConvertError::NoHead);
             }
         }
     }
 
-    // 8. Serialize.
-    let bytes = file.to_bytes();
-    Ok(Converted {
-        bytes,
-        notes,
-        kind,
-        from: head,
-        to: new_head,
-    })
+    Ok((
+        Analysis {
+            file,
+            notes,
+            kind,
+            from: head,
+            to: new_head,
+        },
+        source_info,
+    ))
 }
 
 /// After Effects majors a file with this head can be converted to, newest first:
 /// every entry of [`crate::version::STAMPS`] whose format major is lower than
 /// `head.format.major`. Empty when `head.format.major` is not in 94..=98.
 pub fn targets_for(head: &Head) -> Vec<u8> {
-    if !(94..=98).contains(&head.format.major) {
+    targets_for_format(head.format)
+}
+
+/// The same format rules apply to projects, templates and presets.
+pub fn targets_for_format(format: FormatVersion) -> Vec<u8> {
+    if !(94..=NEWEST_KNOWN_FORMAT).contains(&format.major) {
         return Vec::new();
     }
     STAMPS
         .iter()
-        .filter(|s| s.format.major < head.format.major)
+        .filter(|s| s.format.major < format.major)
         .map(|s| s.ae_major)
         .collect()
 }
@@ -417,48 +464,38 @@ fn remove_lists_of_kind(children: &mut Vec<Node>, kind: FourCc, count: &mut u32)
     *count += (before - children.len()) as u32;
 }
 
-/// Remove every `tdmn` chunk whose match name is one of `names` together with the list
-/// (either variant) that immediately follows it; add the number of pairs to `count`.
-fn remove_tdmn_pairs(children: &mut Vec<Node>, names: &[&str], count: &mut u32) {
-    let len = children.len();
-    let mut out: Vec<Node> = Vec::with_capacity(len);
+/// R1, P1, S1 and E1. Compact in place, moving the surviving nodes with
+/// their subtrees. Each pair is tested against its original next sibling.
+fn remove_tdmn_pairs(
+    children: &mut Vec<Node>,
+    names: &[&str],
+    required_kind: Option<FourCc>,
+    count: &mut u32,
+) {
+    let mut kept = 0;
     let mut i = 0;
-    while i < len {
+    while i < children.len() {
         let named = matches!(
             &children[i],
             Node::Chunk { id, data } if *id == TDMN && names.iter().any(|n| match_name_is(data, n))
         );
-        if named && i + 1 < len && children[i + 1].kind().is_some() {
+        if named
+            && children
+                .get(i + 1)
+                .and_then(Node::kind)
+                .is_some_and(|kind| required_kind.is_none_or(|k| k == kind))
+        {
             *count += 1;
             i += 2;
         } else {
-            out.push(children[i].clone());
+            if kept != i {
+                children.swap(kept, i);
+            }
+            kept += 1;
             i += 1;
         }
     }
-    *children = out;
-}
-
-/// A `tdmn` chunk whose match name is `ADBE Shadow Color`.
-fn is_shadow_tdmn(node: &Node) -> bool {
-    matches!(node, Node::Chunk { id, data } if *id == TDMN && match_name_is(data, SHADOW_COLOR))
-}
-
-/// S1: remove a `tdmn` "ADBE Shadow Color" immediately followed by a `tdbs` list.
-fn rule_s1(children: &mut Vec<Node>, count: &mut u32) {
-    let len = children.len();
-    let mut out: Vec<Node> = Vec::with_capacity(len);
-    let mut i = 0;
-    while i < len {
-        if is_shadow_tdmn(&children[i]) && i + 1 < len && is_list_kind(&children[i + 1], TDBS) {
-            *count += 1;
-            i += 2;
-        } else {
-            out.push(children[i].clone());
-            i += 1;
-        }
-    }
-    *children = out;
+    children.truncate(kept);
 }
 
 /// If `node` is a layer, its `(id, matte_id)`; otherwise `None`.
@@ -506,52 +543,20 @@ fn rule_l1(children: &mut [Node], count: &mut u32) {
     }
 }
 
-/// E1: remove a `tdmn` with a light-environment match name immediately followed
-/// by any list.
-fn rule_e1(children: &mut Vec<Node>, count: &mut u32) {
-    let len = children.len();
-    let mut out: Vec<Node> = Vec::with_capacity(len);
-    let mut i = 0;
-    while i < len {
-        let is_light = match &children[i] {
-            Node::Chunk { id, data } => {
-                *id == TDMN && LIGHT_NAMES.iter().any(|name| match_name_is(data, name))
-            }
-            _ => false,
-        };
-        if is_light && i + 1 < len && children[i + 1].kind().is_some() {
-            *count += 1;
-            i += 2;
-        } else {
-            out.push(children[i].clone());
-            i += 1;
-        }
-    }
-    *children = out;
-}
-
-/// B1: remove a `tdbs` list whose previous sibling is a `blsi` chunk.
+/// B1: remove a `tdbs` list whose original previous sibling is a `blsi` chunk.
 fn rule_b1(children: &mut Vec<Node>, count: &mut u32) {
-    let len = children.len();
-    let mut out: Vec<Node> = Vec::with_capacity(len);
-    let mut i = 0;
-    while i < len {
-        let prev_blsi = i > 0 && matches!(&children[i - 1], Node::Chunk { id, .. } if *id == BLSI);
-        if is_list_kind(&children[i], TDBS) && prev_blsi {
-            *count += 1;
-            i += 1;
-        } else {
-            out.push(children[i].clone());
-            i += 1;
-        }
-    }
-    *children = out;
+    let mut prev_blsi = false;
+    children.retain(|node| {
+        let remove = prev_blsi && is_list_kind(node, TDBS);
+        prev_blsi = matches!(node, Node::Chunk { id, .. } if *id == BLSI);
+        *count += u32::from(remove);
+        !remove
+    });
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::riff::RiffFile;
     use crate::version::{AppVersion, Platform};
 
     /// Build a minimal `Egg!` RIFX file with a 20-byte `head` chunk for the
@@ -1057,6 +1062,44 @@ mod tests {
 
     fn note(code: NoteCode, count: u32) -> Note {
         Note { code, count }
+    }
+
+    #[test]
+    fn short_second_preset_head_cannot_be_stamped() {
+        let mut data = vec![0; 16];
+        data[4..8].copy_from_slice(&98u32.to_be_bytes());
+        let bytes = RiffFile {
+            form: FAFX,
+            children: vec![Node::Chunk { id: HEAD, data }, empty_chunk(HEAD, 4)],
+            trailer: vec![],
+        }
+        .to_bytes();
+        assert_eq!(convert(&bytes, 24), Err(ConvertError::NoHead));
+    }
+
+    #[test]
+    fn removing_pairs_preserves_nested_buffers_and_original_adjacency() {
+        let mut children = vec![
+            tdmn(MAT_RAND_NAMES[0]),
+            any_list(),
+            empty_chunk(BLSI, 4),
+            tdbs_list(vec![]),
+            tdbs_list(vec![]),
+            item(vec![empty_chunk(*b"keep", 1024)]),
+        ];
+        let buffer = |nodes: &[Node]| match nodes.last().unwrap() {
+            Node::List { children, .. } => children.as_ptr(),
+            _ => panic!("missing item"),
+        };
+        let original = buffer(&children);
+        let mut count = 0;
+        remove_tdmn_pairs(&mut children, &MAT_RAND_NAMES, None, &mut count);
+        assert_eq!(original, buffer(&children));
+        rule_b1(&mut children, &mut count);
+        assert_eq!(original, buffer(&children));
+        assert_eq!(count, 2);
+        assert_eq!(children.len(), 3);
+        assert!(is_list_kind(&children[1], TDBS));
     }
 
     #[test]
