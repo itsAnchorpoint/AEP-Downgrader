@@ -122,7 +122,7 @@ If your bank declines the payment on one, try the other. Both on one page: [aepd
 - **Report a file the app doesn't recognize**, or a conversion that fails, by [opening an issue](https://github.com/itsAnchorpoint/AEP-Downgrader/issues). Say which After Effects version and system saved it. **Don't attach a confidential project.** Say that you have such a file, and a private way to send it can be arranged. Project files contain the paths of your footage, so treat them as private.
 - **Contribute code.** See [CONTRIBUTING.md](CONTRIBUTING.md).
 
-Thank you to the volunteers who tested. Special thanks to Shiiru, who supplied files from After Effects 27.0 on macOS, and to Павел Бизонов, who supplied files from After Effects 26.2 on macOS.
+Thank you to the volunteers who tested. Special thanks to Shiiru, who supplied files from After Effects 27.0 on macOS, to Павел Бизонов, who supplied files from After Effects 26.2 on macOS, and to [Safar Nuriyev](https://www.behance.net/safarnuriyev), who sent test projects and supported the project.
 
 ## Command line
 
