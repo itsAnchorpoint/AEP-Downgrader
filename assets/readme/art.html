@@ -1,4 +1,4 @@
-<!-- README art: the header buttons, the video poster and the support banner. One piece per URL hash (#download-en, #boosty-ru,
+<!-- README art: the header buttons, the video button (video.sh puts it on the loop) and the support banner. One piece per URL hash (#download-en, #boosty-ru,
      #banner-en, ...). Render them all with render.sh in this folder; it writes the PNGs next to this file. -->
 <!doctype html><html><head><meta charset="utf-8"><style>
 @font-face{font-family:Onest;src:url(../../apps/desktop/src/assets/fonts/onest-latin-wght-normal.woff2) format("woff2");font-weight:100 900;unicode-range:U+0000-00FF,U+2000-206F}
@@ -42,10 +42,6 @@ body{font-family:Onest;-webkit-font-smoothing:antialiased;color:#f3efe6}
   box-shadow:0 12px 24px -10px rgba(0,0,0,.9), inset 0 1px 0 rgba(255,255,255,.08), inset 0 0 0 1.5px rgba(255,255,255,.10)}
 .pill.src{color:#f3efe6;box-shadow:0 12px 24px -10px rgba(0,0,0,.9), inset 0 1px 0 rgba(255,255,255,.1), inset 0 0 0 1.5px rgba(243,239,230,.35)}
 .pill .ext{color:#8d8a84;font-weight:600;margin-right:5px}
-.video{position:relative;width:760px;height:428px;border-radius:18px;overflow:hidden;
-  background:#0b0b0c url(video-frame.jpg) center/cover;box-shadow:inset 0 0 0 1px rgba(255,255,255,.09)}
-/* Poster frame: the film's desk shot (43.9 s). The button sits in the dark under the table. */
-.video .btn{position:absolute;left:50%;bottom:44px;transform:translateX(-50%)}
 .pill.on{color:#0b0b0c;background:linear-gradient(180deg,#e6ff78,#d2fb36);box-shadow:0 10px 24px -8px rgba(214,255,61,.6), inset 0 1px 0 rgba(255,255,255,.55)}
 </style></head><body>
 <svg width="0" height="0" style="position:absolute"><defs>
@@ -61,8 +57,8 @@ body{font-family:Onest;-webkit-font-smoothing:antialiased;color:#f3efe6}
 <div class="piece btns" id="boosty-ru"><span class="btn dark"><svg><use href="#i-heart"/></svg>Поддержать на Boosty</span></div>
 <div class="piece btns" id="tribute-ru"><span class="btn dark"><svg><use href="#i-heart"/></svg>Поддержать в Tribute</span></div>
 
-<div class="piece" id="video-en"><div class="video"><span class="btn lime"><svg><use href="#i-play"/></svg>Watch the video<small>0:50</small></span></div></div>
-<div class="piece" id="video-ru"><div class="video"><span class="btn lime"><svg><use href="#i-play"/></svg>Смотреть ролик<small>0:50</small></span></div></div>
+<div class="piece btns" id="watch-en"><span class="btn lime"><svg><use href="#i-play"/></svg>Watch the video<small>0:50</small></span></div>
+<div class="piece btns" id="watch-ru"><span class="btn lime"><svg><use href="#i-play"/></svg>Смотреть ролик<small>0:50</small></span></div>
 
 <template id="stair-tpl"><svg class="trail" width="1200" height="330" viewBox="0 0 1200 330"><defs><linearGradient id="lime" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#f6f4ee" stop-opacity="0"/><stop offset=".14" stop-color="#f6f4ee" stop-opacity=".55"/><stop offset=".38" stop-color="#d6ff3d"/><stop offset="1" stop-color="#c8f526"/></linearGradient></defs><polyline points="POLY" fill="none" stroke="url(#lime)" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/><path d="ARROW" fill="none" stroke="#c8f526" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></svg>PILLS</template>
 
